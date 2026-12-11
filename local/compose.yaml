@@ -1,0 +1,116 @@
+name: plasurf-local
+
+services:
+  db:
+    image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+    environment:
+      POSTGRES_DB: plasurf
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      PLASURF_MIGRATE_PASSWORD: ${PLASURF_MIGRATE_PASSWORD:?Set PLASURF_MIGRATE_PASSWORD in .env}
+      PLASURF_MEMBER_PASSWORD: ${PLASURF_MEMBER_PASSWORD:?Set PLASURF_MEMBER_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql
+      - type: bind
+        source: ../../plasurf-api/docker/postgres/initdb
+        target: /docker-entrypoint-initdb.d
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d plasurf"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  migrate:
+    image: flyway/flyway:12.11.0@sha256:d24a5083a9d423bbbd5b8faa49819b6211740efef9c9d4c9d5d6307788952936
+    depends_on:
+      db:
+        condition: service_healthy
+    command: migrate
+    environment:
+      FLYWAY_URL: jdbc:postgresql://db:5432/plasurf
+      FLYWAY_USER: plasurf_migrate
+      FLYWAY_PASSWORD: ${PLASURF_MIGRATE_PASSWORD}
+      FLYWAY_LOCATIONS: filesystem:/flyway/migrations,filesystem:/flyway/callbacks
+    volumes:
+      - ../migrations/sql:/flyway/migrations:ro
+      - type: bind
+        source: ../../plasurf-api/docker/postgres/flyway-callbacks
+        target: /flyway/callbacks
+        read_only: true
+        bind:
+          create_host_path: false
+
+  api:
+    profiles: [member]
+    build: ../../plasurf-api
+    command: ["--spring.profiles.active=api"]
+    environment:
+      DB_URL: jdbc:postgresql://db:5432/plasurf
+      DB_USERNAME: plasurf_member
+      DB_PASSWORD: ${PLASURF_MEMBER_PASSWORD}
+      PLASURF_ALLOWED_ORIGINS: http://127.0.0.1:${WEB_PORT:-3000}
+      PLASURF_EMAIL_CODE_HMAC_KEY: ${PLASURF_EMAIL_CODE_HMAC_KEY}
+      PLASURF_ACCESS_TOKEN_SIGNING_KEY: ${PLASURF_ACCESS_TOKEN_SIGNING_KEY}
+      PLASURF_LOGIN_THROTTLE_HMAC_KEY: ${PLASURF_LOGIN_THROTTLE_HMAC_KEY}
+      PLASURF_MAIL_SENDER: smtp
+      PLASURF_SMTP_HOST: mailpit
+      PLASURF_SMTP_PORT: 1025
+      PLASURF_SMTP_STARTTLS: "false"
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      mailpit:
+        condition: service_started
+
+  mailpit:
+    profiles: [member]
+    image: axllent/mailpit:v1.34.1@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d
+    ports:
+      - "127.0.0.1:8025:8025"
+
+  admin-api:
+    profiles: [admin]
+    build: ../../plasurf-admin-api
+    environment:
+      DB_R2DBC_URL: r2dbc:postgresql://db:5432/plasurf
+      DB_USERNAME: postgres
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+    ports:
+      - "127.0.0.1:8081:8080"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  web:
+    profiles: [web]
+    image: node:22-bookworm
+    working_dir: /app
+    command: sh -c "corepack enable && pnpm install --frozen-lockfile && pnpm exec next dev --hostname 0.0.0.0"
+    volumes:
+      - ../../plasurf-web:/app
+      - web_node_modules:/app/node_modules
+    ports:
+      - "127.0.0.1:${WEB_PORT:-3000}:3000"
+
+  admin-web:
+    profiles: [admin-web]
+    image: node:22-bookworm
+    working_dir: /app
+    command: sh -c "corepack enable && pnpm install --frozen-lockfile && pnpm exec vite --host 0.0.0.0 --port 5173"
+    volumes:
+      - ../../plasurf-admin-web:/app
+      - admin_web_node_modules:/app/node_modules
+    ports:
+      - "127.0.0.1:5173:5173"
+
+volumes:
+  postgres_data:
+  web_node_modules:
+  admin_web_node_modules:
