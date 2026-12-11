@@ -14,7 +14,7 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql
       - type: bind
-        source: ../../plasurf-api/docker/postgres/initdb
+        source: ${PLASURF_API_PATH:-../../plasurf-api}/docker/postgres/initdb
         target: /docker-entrypoint-initdb.d
         read_only: true
         bind:
@@ -39,7 +39,7 @@ services:
     volumes:
       - ../migrations/sql:/flyway/migrations:ro
       - type: bind
-        source: ../../plasurf-api/docker/postgres/flyway-callbacks
+        source: ${PLASURF_API_PATH:-../../plasurf-api}/docker/postgres/flyway-callbacks
         target: /flyway/callbacks
         read_only: true
         bind:
@@ -47,7 +47,7 @@ services:
 
   api:
     profiles: [member]
-    build: ../../plasurf-api
+    build: ${PLASURF_API_PATH:-../../plasurf-api}
     command: ["--spring.profiles.active=api"]
     environment:
       DB_URL: jdbc:postgresql://db:5432/plasurf
@@ -77,7 +77,7 @@ services:
 
   admin-api:
     profiles: [admin]
-    build: ../../plasurf-admin-api
+    build: ${PLASURF_ADMIN_API_PATH:-../../plasurf-admin-api}
     environment:
       DB_R2DBC_URL: r2dbc:postgresql://db:5432/plasurf
       DB_USERNAME: postgres
@@ -94,7 +94,11 @@ services:
     working_dir: /app
     command: sh -c "corepack enable && pnpm install --frozen-lockfile && pnpm exec next dev --hostname 0.0.0.0"
     volumes:
-      - ../../plasurf-web:/app
+      - type: bind
+        source: ${PLASURF_WEB_PATH:-../../plasurf-web}
+        target: /app
+        bind:
+          create_host_path: false
       - web_node_modules:/app/node_modules
     ports:
       - "127.0.0.1:${WEB_PORT:-3000}:3000"
@@ -105,7 +109,11 @@ services:
     working_dir: /app
     command: sh -c "corepack enable && pnpm install --frozen-lockfile && pnpm exec vite --host 0.0.0.0 --port 5173"
     volumes:
-      - ../../plasurf-admin-web:/app
+      - type: bind
+        source: ${PLASURF_ADMIN_WEB_PATH:-../../plasurf-admin-web}
+        target: /app
+        bind:
+          create_host_path: false
       - admin_web_node_modules:/app/node_modules
     ports:
       - "127.0.0.1:5173:5173"
