@@ -7,12 +7,13 @@ terraform/
   environments/production/  운영 환경
   modules/                  재사용할 인프라 모듈
 migrations/                PostgreSQL 스키마 변경 이력
+local/                     로컬 Compose와 환경 변수 예시
 jobs/
   worker/                   공통 워커 이미지와 작업별 실행 코드
   shared/                   여러 Job에서 공유하는 코드
 ```
 
-인프라는 [배치 구성](../plasurf-docs/infrastructure/deployment.md)과 [운영 기준](../plasurf-docs/infrastructure/operations.md)을 따른다. 현재 운영 환경만 구성하며 로컬 개발은 PostgreSQL을 사용한다.
+인프라는 [배치 구성](../plasurf-docs/infrastructure/deployment.md)과 [운영 기준](../plasurf-docs/infrastructure/operations.md)을 따른다. 로컬 개발에는 Compose와 PostgreSQL을 사용한다.
 
 DB는 Cloud SQL for PostgreSQL 18을 기준으로 하며 로컬 개발도 PostgreSQL 18을 사용한다. Cloud SQL 마이너 버전은 자동 유지 관리에 따른다.
 
@@ -21,7 +22,38 @@ DB는 Cloud SQL for PostgreSQL 18을 기준으로 하며 로컬 개발도 Postgr
 - Terraform은 환경별로 실행하고 상태는 접근이 제한되고 객체 버전 관리가 켜진 별도 GCS 버킷에 보관한다. 백엔드 초기 설정은 실제 프로젝트와 버킷이 정해지면 추가한다.
 - 비밀값은 Secret Manager에 직접 버전으로 등록한다. Terraform은 시크릿 리소스, 필요한 서비스 계정의 접근 권한과 Job의 시크릿 참조만 관리하며 값을 읽거나 상태에 넣지 않는다.
 - 워커는 하나의 이미지로 빌드하고 작업 종류를 인자로 받는 별도 Cloud Run Job으로 실행한다. 실행 주기와 재시도 등은 Job별로 설정한다.
-- 마이그레이션은 배포 직전 별도 Job으로 실행하고 성공을 확인한 뒤 앱을 배포한다. 마이그레이션 도구와 실행 방식은 구현 시 정한다.
+- 마이그레이션은 Flyway로 관리하고, 배포 직전 별도 Job으로 실행해 성공을 확인한 뒤 앱을 배포한다. 운영 Job 구성은 추후 구현한다.
 - Terraform과 이미지 배포가 같은 Job 설정을 덮어쓰지 않도록 이미지 버전을 Terraform 입력으로 전달한다. 실제 CI 구성은 배포 방식을 정한 뒤 추가한다.
 
 민감값, 로컬 환경 설정, Terraform 상태와 실행 계획은 Git에 커밋하지 않는다.
+
+## 로컬 Compose
+
+Docker와 Docker Compose가 필요하다. 이 저장소와 `plasurf-api`, `plasurf-admin-api`, `plasurf-web`, `plasurf-admin-web`을 같은 디렉터리 아래에 둔다. DB 초기 계정과 회원 권한 콜백을 `plasurf-api/docker/postgres/`에서 읽으므로 DB만 실행할 때도 회원 API 저장소가 필요하다. 회원 API 저장소의 자체 Compose와 동시에 실행하면 5432 포트가 충돌할 수 있다. 아래 명령은 `plasurf-infra`에서 시작한다.
+
+```sh
+git clone --recurse-submodules https://github.com/Plasurf/plasurf-api.git ../plasurf-api
+cd local
+cp .env.example .env
+docker compose run --rm migrate
+```
+
+예시 값은 로컬 전용이며 운영에 사용하지 않는다. 필요하면 `.env`의 비밀번호를 바꾸고 세 키를 서로 다른 32바이트 이상 값으로 바꾼다 (`openssl rand -hex 32`). DB 계정과 비밀번호는 데이터 볼륨을 처음 만들 때만 설정된다. `migrate`는 DB 준비 후 이 저장소의 `migrations/sql`을 적용하고 회원 API 저장소의 권한 콜백을 실행한다. 회원 API가 요구하는 스키마와 이 저장소의 SQL 버전이 호환되는지 확인한다.
+
+```sh
+docker compose up -d db                       # DB만
+docker compose --profile member up --build    # 회원 API + Mailpit + 마이그레이션
+docker compose --profile admin up --build     # 관리자 API + 마이그레이션
+docker compose --profile web up               # 회원 웹
+docker compose --profile admin-web up         # 관리자 웹
+docker compose --profile member --profile admin --profile web --profile admin-web up --build
+docker compose down                           # 데이터 유지
+```
+
+회원 API는 `127.0.0.1:8080`, 관리자 API는 `127.0.0.1:8081`, 회원 웹은 `127.0.0.1:3000`, 관리자 웹은 `127.0.0.1:5173`, Mailpit은 `127.0.0.1:8025`다. 웹은 현재 mock 기반이며 API와 함께 실행해도 자동으로 연결되지 않는다. 웹 개발 서버는 소스를 마운트하고 컨테이너 전용 의존성 볼륨을 사용한다. 변경한 마이그레이션 적용은 `docker compose run --rm migrate`를 다시 실행한다.
+
+3000번 포트가 이미 사용 중이면 `.env`에 `WEB_PORT=13000`처럼 지정한다. 회원 API의 로컬 허용 출처도 해당 포트로 바뀐다.
+
+관리자 API는 아직 로컬 권한 정의가 없어 **로컬 전용** PostgreSQL 관리자 계정을 사용한다. 운영에는 별도 제한 계정을 사용해야 한다. DB를 호스트에서 쓸 때 주소는 `127.0.0.1:5432`, 컨테이너 내부에서는 `db:5432`다. 웹의 브라우저에서 API 호출 시에는 `db` 같은 컨테이너 이름이 아니라 호스트 주소를 사용한다.
+
+초기화가 필요하면 `docker compose down -v`를 실행할 수 있다. 이 명령은 DB 데이터와 웹 의존성 볼륨을 모두 삭제한다. SQL은 아직 초안이므로 [마이그레이션 안내](migrations/README.md)의 검증 및 미구현 사항도 확인한다.
