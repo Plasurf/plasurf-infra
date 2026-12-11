@@ -29,7 +29,7 @@ DB는 Cloud SQL for PostgreSQL 18을 기준으로 하며 로컬 개발도 Postgr
 
 ## 로컬 Compose
 
-Docker와 Docker Compose가 필요하다. 이 저장소와 `plasurf-api`, `plasurf-admin-api`, `plasurf-web`, `plasurf-admin-web`을 같은 디렉터리 아래에 둔다. DB 초기 계정과 회원 권한 콜백을 `plasurf-api/docker/postgres/`에서 읽으므로 DB만 실행할 때도 회원 API 저장소가 필요하다. 회원 API 저장소의 자체 Compose와 동시에 실행하면 5432 포트가 충돌할 수 있다. 아래 명령은 `plasurf-infra`에서 시작한다.
+Docker와 Docker Compose가 필요하다. 기본 경로는 이 저장소와 `plasurf-api`, `plasurf-admin-api`, `plasurf-web`, `plasurf-admin-web`이 같은 디렉터리 아래에 있는 구성이다. DB 초기 계정과 회원 권한 콜백을 `plasurf-api/docker/postgres/`에서 읽으므로 DB만 실행할 때도 회원 API 저장소가 필요하다. 회원 API 저장소의 자체 Compose와 동시에 실행하면 5432 포트가 충돌할 수 있다. 아래 명령은 `plasurf-infra`에서 시작한다.
 
 ```sh
 git clone --recurse-submodules https://github.com/Plasurf/plasurf-api.git ../plasurf-api
@@ -39,6 +39,8 @@ docker compose run --rm migrate
 ```
 
 예시 값은 로컬 전용이며 운영에 사용하지 않는다. 필요하면 `.env`의 비밀번호를 바꾸고 세 키를 서로 다른 32바이트 이상 값으로 바꾼다 (`openssl rand -hex 32`). DB 계정과 비밀번호는 데이터 볼륨을 처음 만들 때만 설정된다. `migrate`는 DB 준비 후 이 저장소의 `migrations/sql`을 적용하고 회원 API 저장소의 권한 콜백을 실행한다. 회원 API가 요구하는 스키마와 이 저장소의 SQL 버전이 호환되는지 확인한다.
+
+저장소가 다른 위치에 있으면 `local/.env`에서 `PLASURF_API_PATH`, `PLASURF_ADMIN_API_PATH`, `PLASURF_WEB_PATH`, `PLASURF_ADMIN_WEB_PATH`를 각각 지정한다. 절대 경로 또는 `local/compose.yaml`을 기준으로 한 상대 경로를 사용할 수 있다. 예를 들어 `PLASURF_WEB_PATH=/Users/example/work/plasurf-web`으로 지정하면 회원 웹은 그 위치에서 실행한다. 회원 API 경로는 빌드뿐 아니라 DB 초기화와 마이그레이션 권한 콜백에도 사용한다.
 
 ```sh
 docker compose up -d db                       # DB만
