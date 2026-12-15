@@ -70,10 +70,12 @@ services:
         condition: service_started
 
   mailpit:
-    profiles: [member]
+    profiles: [member, admin]
     image: axllent/mailpit:v1.34.1@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d
     ports:
       - "127.0.0.1:8025:8025"
+      # 앱을 IDE·Gradle로 직접 실행할 때 쓰는 SMTP. 컨테이너끼리는 mailpit:1025로 보낸다.
+      - "127.0.0.1:1025:1025"
 
   admin-api:
     profiles: [admin]
@@ -82,11 +84,19 @@ services:
       DB_R2DBC_URL: r2dbc:postgresql://db:5432/plasurf
       DB_USERNAME: postgres
       DB_PASSWORD: ${POSTGRES_PASSWORD}
+      ADMIN_LOGIN_THROTTLE_HMAC_KEY: ${ADMIN_LOGIN_THROTTLE_HMAC_KEY:?Set ADMIN_LOGIN_THROTTLE_HMAC_KEY in .env}
+      ADMIN_ALLOWED_ORIGIN: http://127.0.0.1:5173
+      ADMIN_MAIL_SENDER: smtp
+      ADMIN_SMTP_HOST: mailpit
+      ADMIN_SMTP_PORT: 1025
+      ADMIN_SMTP_STARTTLS: "false"
     ports:
       - "127.0.0.1:8081:8080"
     depends_on:
       migrate:
         condition: service_completed_successfully
+      mailpit:
+        condition: service_started
 
   web:
     profiles: [web]
