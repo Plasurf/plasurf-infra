@@ -38,21 +38,21 @@ cp .env.example .env
 docker compose run --rm migrate
 ```
 
-예시 값은 로컬 전용이며 운영에 사용하지 않는다. 필요하면 `.env`의 비밀번호를 바꾸고 세 키를 서로 다른 32바이트 이상 값으로 바꾼다 (`openssl rand -hex 32`). DB 계정과 비밀번호는 데이터 볼륨을 처음 만들 때만 설정된다. `migrate`는 DB 준비 후 이 저장소의 `migrations/sql`을 적용하고 회원 API 저장소의 권한 콜백을 실행한다. 회원 API가 요구하는 스키마와 이 저장소의 SQL 버전이 호환되는지 확인한다.
+예시 값은 로컬 전용이며 운영에 사용하지 않는다. 필요하면 `.env`의 비밀번호를 바꾸고 네 키를 서로 다른 32바이트 이상 값으로 바꾼다 (`openssl rand -hex 32`). DB 계정과 비밀번호는 데이터 볼륨을 처음 만들 때만 설정된다. `migrate`는 DB 준비 후 이 저장소의 `migrations/sql`을 적용하고 회원 API 저장소의 권한 콜백을 실행한다. 회원 API가 요구하는 스키마와 이 저장소의 SQL 버전이 호환되는지 확인한다.
 
 저장소가 다른 위치에 있으면 `local/.env`에서 `PLASURF_API_PATH`, `PLASURF_ADMIN_API_PATH`, `PLASURF_WEB_PATH`, `PLASURF_ADMIN_WEB_PATH`를 각각 지정한다. 절대 경로 또는 `local/compose.yaml`을 기준으로 한 상대 경로를 사용할 수 있다. 예를 들어 `PLASURF_WEB_PATH=/Users/example/work/plasurf-web`으로 지정하면 회원 웹은 그 위치에서 실행한다. 회원 API 경로는 빌드뿐 아니라 DB 초기화와 마이그레이션 권한 콜백에도 사용한다.
 
 ```sh
 docker compose up -d db                       # DB만
 docker compose --profile member up --build    # 회원 API + Mailpit + 마이그레이션
-docker compose --profile admin up --build     # 관리자 API + 마이그레이션
+docker compose --profile admin up --build     # 관리자 API + Mailpit + 마이그레이션
 docker compose --profile web up               # 회원 웹
 docker compose --profile admin-web up         # 관리자 웹
 docker compose --profile member --profile admin --profile web --profile admin-web up --build
 docker compose down                           # 데이터 유지
 ```
 
-회원 API는 `127.0.0.1:8080`, 관리자 API는 `127.0.0.1:8081`, 회원 웹은 `127.0.0.1:3000`, 관리자 웹은 `127.0.0.1:5173`, Mailpit은 `127.0.0.1:8025`다. 웹은 현재 mock 기반이며 API와 함께 실행해도 자동으로 연결되지 않는다. 웹 개발 서버는 소스를 마운트하고 컨테이너 전용 의존성 볼륨을 사용한다. 변경한 마이그레이션 적용은 `docker compose run --rm migrate`를 다시 실행한다.
+회원 API는 `127.0.0.1:8080`, 관리자 API는 `127.0.0.1:8081`, 회원 웹은 `127.0.0.1:3000`, 관리자 웹은 `127.0.0.1:5173`, Mailpit은 `127.0.0.1:8025`(받은 메일 화면)다. 회원·관리자 API 컨테이너는 Mailpit으로 메일을 보내고, 앱을 IDE·Gradle로 직접 실행할 때는 SMTP `127.0.0.1:1025`로 보낸다. 관리자 API의 허용 출처는 로컬 관리자 웹 주소 `http://127.0.0.1:5173`이다. 웹은 현재 mock 기반이며 API와 함께 실행해도 자동으로 연결되지 않는다. 웹 개발 서버는 소스를 마운트하고 컨테이너 전용 의존성 볼륨을 사용한다. 변경한 마이그레이션 적용은 `docker compose run --rm migrate`를 다시 실행한다.
 
 3000번 포트가 이미 사용 중이면 `.env`에 `WEB_PORT=13000`처럼 지정한다. 회원 API의 로컬 허용 출처도 해당 포트로 바뀐다.
 
