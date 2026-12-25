@@ -176,6 +176,22 @@ variable "media_bucket_name" {
   }
 }
 
+variable "enable_legal_bucket" {
+  description = "동의 문서 원문 버킷 생성 여부. 회원 API를 켜면 읽기 권한과 버킷 이름도 연결한다."
+  type        = bool
+  default     = false
+}
+
+variable "legal_bucket_name" {
+  description = "동의 문서 원문 버킷 이름. 전역 고유 이름이어야 한다."
+  type        = string
+  default     = ""
+  validation {
+    condition     = !var.enable_legal_bucket || (trimspace(var.legal_bucket_name) != "" && !contains([var.uploads_bucket_name, var.media_bucket_name], var.legal_bucket_name))
+    error_message = "legal 버킷을 활성화하려면 다른 버킷과 겹치지 않는 legal_bucket_name이 필요합니다."
+  }
+}
+
 variable "upload_cors_origins" {
   description = "uploads 버킷에 서명 URL로 직접 업로드할 수 있는 웹 출처"
   type        = list(string)
