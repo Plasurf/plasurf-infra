@@ -344,6 +344,7 @@ erDiagram
         integer width
         integer height
         text status
+        text error_code
         timestamptz upload_expires_at
         timestamptz unattached_expires_at
         timestamptz created_at
@@ -906,7 +907,7 @@ erDiagram
 | `status` | `text` | 필수 | `PENDING`, `READY`, `FAILED`, `ATTACHED`, `DELETING` |
 | `source_storage_key` | `text` | 선택 | 업로드할 원본 키. 삭제 작업 등록 후 비움 |
 | `display_storage_key` | `text` | 선택 | 표시용 객체 키. 장소에 연결하거나 삭제 작업을 등록한 뒤 비움 |
-| `error_code` | `text` | 선택 | 처리 실패 코드 |
+| `error_code` | `text` | 조건부 | 처리 실패 코드. `UNSUPPORTED_TYPE`, `TOO_LARGE`, `PROCESSING_FAILED` 중 하나. `FAILED`에서는 필수 |
 | `upload_expires_at` | `timestamptz` | 필수 | 업로드 주소의 만료 시각 |
 | `unattached_expires_at` | `timestamptz` | 선택 | 변환을 마친 미첨부 사진의 정리 기준 시각 |
 | `created_at` | `timestamptz` | 필수 | 업로드 요청 시각 |
@@ -1097,6 +1098,7 @@ erDiagram
 | `width` | `integer` | 선택 | 이미지 너비 |
 | `height` | `integer` | 선택 | 이미지 높이 |
 | `status` | `text` | 필수 | `PENDING`, `READY`, `FAILED`, `DELETING`. `DELETING`은 표시용 파일까지 삭제하기로 확정한 상태 |
+| `error_code` | `text` | 조건부 | 처리 실패 코드. `UNSUPPORTED_TYPE`, `TOO_LARGE`, `PROCESSING_FAILED` 중 하나. `FAILED`에서는 필수 |
 | `upload_expires_at` | `timestamptz` | 필수 | 서명 업로드 주소의 만료 시각 |
 | `unattached_expires_at` | `timestamptz` | 선택 | 변환 완료한 미첨부 파일의 정리 기준 시각 |
 | `created_at` | `timestamptz` | 필수 | 업로드 등록 시각 |

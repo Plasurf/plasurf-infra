@@ -17,6 +17,11 @@ BEGIN
         END IF;
     END IF;
 
+    -- 동의 문서 등록 Job 전용 계정. 등록한 문서를 바꾸거나 지울 수 없다.
+    IF to_regclass('consent_document_versions') IS NOT NULL AND to_regrole('plasurf_consent') IS NOT NULL THEN
+        GRANT SELECT, INSERT ON consent_document_versions TO plasurf_consent;
+    END IF;
+
     IF to_regprocedure('end_deleted_target_restriction(text, uuid)') IS NOT NULL THEN
         IF to_regrole('plasurf_member') IS NOT NULL THEN
             GRANT EXECUTE ON FUNCTION end_deleted_target_restriction(text, uuid) TO plasurf_member;
