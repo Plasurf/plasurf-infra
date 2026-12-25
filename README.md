@@ -1,6 +1,6 @@
 # Plasurf 인프라와 작업
 
-Terraform, PostgreSQL 마이그레이션, Cloud Run Job 워커를 함께 관리하는 프로젝트다. 현재는 디렉터리와 운영 기준만 준비했으며, 실제 리소스와 작업은 구현하지 않았다.
+Terraform, PostgreSQL 마이그레이션, Cloud Run Job 워커를 함께 관리하는 프로젝트다. Terraform 운영 구성의 초안을 작성했으며, 실제 GCP 리소스는 생성하지 않았다. 상세한 범위와 적용 전제는 [Terraform 안내](terraform/environments/production/README.md)를 따른다.
 
 ```text
 terraform/
@@ -19,7 +19,7 @@ DB는 Cloud SQL for PostgreSQL 18을 기준으로 하며 로컬 개발도 Postgr
 
 ## 관리 원칙
 
-- Terraform은 환경별로 실행하고 상태는 접근이 제한되고 객체 버전 관리가 켜진 별도 GCS 버킷에 보관한다. 백엔드 초기 설정은 실제 프로젝트와 버킷이 정해지면 추가한다.
+- Terraform은 환경별로 실행하고 상태는 접근이 제한되고 객체 버전 관리가 켜진 별도 GCS 버킷에 보관한다. 백엔드 초기화 시 사전에 준비한 버킷을 지정한다.
 - 비밀값은 Secret Manager에 직접 버전으로 등록한다. Terraform은 시크릿 리소스, 필요한 서비스 계정의 접근 권한과 Job의 시크릿 참조만 관리하며 값을 읽거나 상태에 넣지 않는다.
 - 워커는 하나의 이미지로 빌드하고 작업 종류를 인자로 받는 별도 Cloud Run Job으로 실행한다. 실행 주기와 재시도 등은 Job별로 설정한다.
 - 마이그레이션은 Flyway로 관리하고, 배포 직전 별도 Job으로 실행해 성공을 확인한 뒤 앱을 배포한다. 운영 Job 구성은 추후 구현한다.
