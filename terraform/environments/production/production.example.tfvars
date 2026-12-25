@@ -17,6 +17,7 @@ enable_admin_api           = false
 enable_admin_load_balancer = false
 enable_admin_dns_record    = false
 enable_legal_bucket        = false
+enable_consent_job         = false
 
 # web_image             = "asia-northeast3-docker.pkg.dev/PROJECT_ID/plasurf-images/web:TAG"
 # admin_web_image       = "asia-northeast3-docker.pkg.dev/PROJECT_ID/plasurf-images/admin-web:TAG"
@@ -24,9 +25,13 @@ enable_legal_bucket        = false
 # migrate_image         = "asia-northeast3-docker.pkg.dev/PROJECT_ID/plasurf-images/migrate:TAG"
 # api_image             = "asia-northeast3-docker.pkg.dev/PROJECT_ID/plasurf-images/api:TAG"
 # admin_api_image       = "asia-northeast3-docker.pkg.dev/PROJECT_ID/plasurf-images/admin-api:TAG"
+# consent_image         = "asia-northeast3-docker.pkg.dev/PROJECT_ID/plasurf-images/consent:TAG"
 # uploads_bucket_name   = "GLOBALLY_UNIQUE_UPLOADS_BUCKET"
 # media_bucket_name     = "GLOBALLY_UNIQUE_MEDIA_BUCKET"
 # legal_bucket_name     = "GLOBALLY_UNIQUE_LEGAL_BUCKET"
+
+# 동의 문서 등록 Job을 실행할 운영자
+# consent_job_operators = ["user:OPERATOR_EMAIL"]
 
 # 소셜 로그인 클라이언트 ID. 비밀값은 Secret Manager에 등록한다.
 # oauth_google_client_id = "GOOGLE_CLIENT_ID"

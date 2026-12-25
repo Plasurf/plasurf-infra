@@ -1,6 +1,6 @@
 # 동의 문서 등록 CLI
 
-`legal` 버킷에 올린 동의 문서를 확인하고 `consent_document_versions`에 등록한다. 절차는 [동의 문서 등록](../../../plasurf-docs/infrastructure/operations.md#동의-문서-등록)을 따른다. 실행할 Cloud Run Job은 아직 Terraform에 없다.
+`legal` 버킷에 올린 동의 문서를 확인하고 `consent_document_versions`에 등록한다. 절차는 [동의 문서 등록](../../../plasurf-docs/infrastructure/operations.md#동의-문서-등록)을 따른다. 운영에서는 Cloud Run Job으로 실행한다. [실행 방법](../../terraform/environments/production/README.md#동의-문서-등록)
 
 ## 사용법
 

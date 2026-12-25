@@ -1,6 +1,6 @@
 # 운영 Terraform 구성
 
-서울 리전의 VPC와 서브넷, Artifact Registry, 선택적인 Cloud SQL·웹·회원 API·관리자 API·migrate Job·media-processor를 정의한다. 이 구성은 검토용 초안이며 GCP 리소스를 생성하거나 적용하지 않았다.
+서울 리전의 VPC와 서브넷, Artifact Registry, 선택적인 Cloud SQL·웹·회원 API·관리자 API·migrate Job·동의 문서 등록 Job·media-processor를 정의한다. 이 구성은 검토용 초안이며 GCP 리소스를 생성하거나 적용하지 않았다.
 
 ## 파일
 
@@ -13,6 +13,7 @@
 - `migrate.tf`: 배포 직전에 실행하는 Flyway Job
 - `api.tf`: 회원 API Cloud Run 서비스
 - `legal.tf`: 동의 문서 원문 버킷과 회원 API의 읽기 권한
+- `consent.tf`: 동의 문서 등록 Job과 운영자의 실행 권한
 - `admin_api.tf`: 관리자 API Cloud Run 서비스와 관리자 링크 토큰의 로그 제외
 - `media.tf`: 내부 Cloud Run 서비스, Storage 알림과 인증된 Pub/Sub 푸시
 - `variables.tf`, `outputs.tf`: 운영 입력과 주요 결과
@@ -39,6 +40,7 @@
    CREATE ROLE plasurf_migrate LOGIN PASSWORD 'MIGRATE_PASSWORD';
    CREATE ROLE plasurf_member LOGIN PASSWORD 'MEMBER_PASSWORD';
    CREATE ROLE plasurf_admin LOGIN PASSWORD 'ADMIN_PASSWORD';
+   CREATE ROLE plasurf_consent LOGIN PASSWORD 'CONSENT_PASSWORD';
    GRANT plasurf_migrate TO postgres;
    ALTER DATABASE plasurf OWNER TO plasurf_migrate;
    ```
@@ -48,9 +50,32 @@
 
 6. `enable_admin_api = true`로 관리자 API를 만든다. 관리자 도메인은 관리자 웹이 실제 API를 사용하는 이미지로 바뀐 뒤 `enable_admin_web`과 `enable_admin_load_balancer`를 켜서 공개한다. DNS는 회원 API와 같은 방식으로 `enable_admin_dns_record`를 사용한다.
 
+7. 가입을 열기 전에 아래 순서로 동의 문서 세 건을 등록한다.
+
 DB 역할을 마이그레이션 뒤에 만들었다면 migrate Job을 다시 실행해야 테이블 권한이 부여된다.
 
 비밀값을 교체할 때는 새 버전을 등록하고 `secret_versions`의 번호를 바꿔 배포한다. DB 비밀번호는 DB 역할의 비밀번호도 함께 바꾼다.
+
+## 동의 문서 등록
+
+1. 저장소 루트에서 `docker buildx build --platform linux/amd64 -t CONSENT_IMAGE --push jobs/consent`로 이미지를 올린다. `enable_legal_bucket`과 `enable_consent_job`을 켜고 `consent_job_operators`에 운영자를 지정한다.
+2. 원문을 버킷에 올린다. 이미 있는 파일은 바꾸지 않는다.
+
+   ```sh
+   gcloud storage cp --no-clobber FILE gs://LEGAL_BUCKET/privacy/2027-01-01.md
+   ```
+
+3. `preview`를 실행하고 Job 로그에서 제목, 적용 시각과 SHA-256을 확인한다. `^|^`는 인자를 쉼표 대신 `|`로 나누는 gcloud 표기다.
+
+   ```sh
+   gcloud run jobs execute plasurf-consent --region asia-northeast3 --wait \
+     --args='^|^preview|--code=privacy|--version=2027-01-01|--title=개인정보 수집 및 이용|--effective-at=2027-01-01T00:00:00+09:00'
+   ```
+
+4. 같은 인자에서 `preview`를 `apply`로 바꾸고 `|--sha256=확인한_값`을 붙여 실행한다. 적용 시각이 지나면 등록할 수 없다.
+5. 회원 API의 `GET /api/v1/consent-documents/{code}/{version}`이 `200`인지 확인한다.
+
+입력 기준은 [CLI 안내](../../../jobs/consent/README.md)를 따른다. 버킷에 원문을 올리는 권한과 로그를 읽는 권한(`roles/logging.viewer`)은 이 구성에서 부여하지 않는다. 실행 권한이 있으면 환경 변수도 바꿔 실행할 수 있어 `plasurf_consent` 비밀번호가 외부로 나갈 수 있으므로, 지정된 운영자에게만 준다.
 
 ## 현재 범위와 미완료 사항
 
@@ -61,8 +86,7 @@ DB 역할을 마이그레이션 뒤에 만들었다면 migrate Job을 다시 실
 - Cloud SQL은 기본 비활성화다. DB 역할은 위 순서의 SQL로 직접 만든다. 최대 연결 50개 중 회원 API가 인스턴스당 6개로 최대 18개, 관리자 API가 인스턴스당 4개로 최대 8개를 사용한다. SQL 마이그레이션은 로컬 PostgreSQL 18.7에서 V17까지 적용을 확인했으며 Cloud SQL에서는 검증 전이다.
 - media-processor는 기본 비활성화다. 내부 ingress, 인증 필수, 전용 Pub/Sub 푸시 계정, Storage 알림, 원본 2일 삭제 규칙과 업로드 CORS는 정의했다. 인스턴스는 1 vCPU·2GiB로 한 번에 한 건을 처리하고 요청은 75초로 제한한다. CORS는 `PUT`과 `Content-Type`·`x-goog-content-length-range` 헤더만 허용하므로 API가 발급하는 업로드 메서드·헤더와 맞춰야 한다. DB 인증·연결 환경 변수와 Secret Manager, 나머지 버킷의 접근, 재시도 간격·데드레터·알림은 애플리케이션 계약 및 운영 정책 확정 후 추가한다. 코드가 준비되기 전 켜면 실제 처리되지 않는 이벤트가 쌓일 수 있다.
 - 회원·관리자 API는 아직 메일을 보낼 수 없다. 가입 인증과 관리자 초대·비밀번호 재설정도 완료할 수 없다. 앱에 Resend 발송기가 추가되면 키와 발송 설정을 연결한다.
-- legal 버킷은 `enable_legal_bucket`으로 켠다. 원문은 지정된 운영자가 `gcloud storage cp --no-clobber FILE gs://LEGAL_BUCKET/{consent_code}/{version}.md`로 올리며, 이미 있는 파일은 바꾸지 않는다. 운영자의 쓰기 권한은 이 구성에서 부여하지 않는다. 버킷에 파일이 있어도 `consent_document_versions`에 등록해야 조회할 수 있고, 등록은 [동의 문서 등록 CLI](../../../jobs/consent/README.md)로 한다. CLI를 실행할 Job은 아직 없다.
-- 최초 `OWNER` 발급 Job, 미디어 처리 외 워커, 동의 문서 등록 Job, evidence·audit 버킷, Resend 연결과 CI/CD는 아직 구현하지 않았다.
+- 최초 `OWNER` 발급 Job, 미디어 처리 외 워커, evidence·audit 버킷, Resend 연결과 CI/CD는 아직 구현하지 않았다.
 - 서브넷은 자동 격리 경계가 아니다. API와 워커를 추가할 때 서비스 계정·DB 계정·네트워크 송신 정책을 함께 설정한다.
 
 ## 가비아에서 Cloud DNS로 이전
