@@ -1,6 +1,6 @@
 # 회원 API. 같은 이미지를 media-processor와 함께 쓰고 프로필로 실행 모드를 정한다.
 locals {
-  api_env = {
+  api_env = merge({
     SPRING_PROFILES_ACTIVE = "api"
     DB_URL                 = local.database_jdbc_url
     DB_USERNAME            = "plasurf_member"
@@ -12,7 +12,10 @@ locals {
     PLASURF_OAUTH_CALLBACK_BASE_URL = "https://${var.api_domain}"
     PLASURF_OAUTH_GOOGLE_CLIENT_ID  = var.oauth_google_client_id
     PLASURF_OAUTH_KAKAO_CLIENT_ID   = var.oauth_kakao_client_id
-  }
+    },
+    # 버킷이 없으면 동의 문서 원문 조회만 503이다.
+    var.enable_legal_bucket ? { PLASURF_STORAGE_LEGAL_BUCKET = google_storage_bucket.legal[0].name } : {},
+  )
 
   # 등록되지 않은 버전을 참조하면 배포가 실패하므로 소셜 로그인 비밀은 클라이언트 ID가 있을 때만 연결한다.
   # Resend 키는 회원 API에 Resend 발송기가 추가되면 연결한다.
@@ -100,7 +103,7 @@ resource "google_cloud_run_v2_service" "api" {
     }
   }
 
-  depends_on = [google_secret_manager_secret_iam_member.reader]
+  depends_on = [google_secret_manager_secret_iam_member.reader, google_storage_bucket_iam_member.api_read_legal]
 }
 
 # 회원 인증은 앱이 처리하므로 로드밸런서를 거친 익명 호출을 허용한다.

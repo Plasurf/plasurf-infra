@@ -12,6 +12,7 @@
 - `secrets.tf`: Secret Manager 항목과 실행 주체별 읽기 권한
 - `migrate.tf`: 배포 직전에 실행하는 Flyway Job
 - `api.tf`: 회원 API Cloud Run 서비스
+- `legal.tf`: 동의 문서 원문 버킷과 회원 API의 읽기 권한
 - `admin_api.tf`: 관리자 API Cloud Run 서비스와 관리자 링크 토큰의 로그 제외
 - `media.tf`: 내부 Cloud Run 서비스, Storage 알림과 인증된 Pub/Sub 푸시
 - `variables.tf`, `outputs.tf`: 운영 입력과 주요 결과
@@ -59,8 +60,9 @@ DB 역할을 마이그레이션 뒤에 만들었다면 migrate Job을 다시 실
 - **관리자 도메인은 아직 공개하지 않는다.** 관리자 웹은 현재 mock으로 동작하고 이미지를 만드는 Dockerfile도 없다. `enable_admin_load_balancer`를 켜면 `admin.plasurf.com/api/*`는 관리자 API로, 나머지는 관리자 웹으로 보낸다. 관리자 웹의 `/invitation`과 `/password-reset/confirm` 응답에는 웹 이미지에서 `Referrer-Policy: no-referrer`를 적용해야 한다.
 - Cloud SQL은 기본 비활성화다. DB 역할은 위 순서의 SQL로 직접 만든다. 최대 연결 50개 중 회원 API가 인스턴스당 6개로 최대 18개, 관리자 API가 인스턴스당 4개로 최대 8개를 사용한다. SQL 마이그레이션은 로컬 PostgreSQL 18.7에서 V17까지 적용을 확인했으며 Cloud SQL에서는 검증 전이다.
 - media-processor는 기본 비활성화다. 내부 ingress, 인증 필수, 전용 Pub/Sub 푸시 계정, Storage 알림, 원본 2일 삭제 규칙과 업로드 CORS는 정의했다. 인스턴스는 1 vCPU·2GiB로 한 번에 한 건을 처리하고 요청은 75초로 제한한다. CORS는 `PUT`과 `Content-Type`·`x-goog-content-length-range` 헤더만 허용하므로 API가 발급하는 업로드 메서드·헤더와 맞춰야 한다. DB 인증·연결 환경 변수와 Secret Manager, 나머지 버킷의 접근, 재시도 간격·데드레터·알림은 애플리케이션 계약 및 운영 정책 확정 후 추가한다. 코드가 준비되기 전 켜면 실제 처리되지 않는 이벤트가 쌓일 수 있다.
-- 회원·관리자 API는 아직 메일을 보낼 수 없다. 가입 인증과 관리자 초대·비밀번호 재설정도 완료할 수 없다. 앱에 Resend 발송기가 추가되면 키와 발송 설정을 연결한다. legal 버킷이 없어 동의 문서 원문 조회도 `503`을 반환한다.
-- 최초 `OWNER` 발급 Job, 미디어 처리 외 워커, evidence·legal·audit 버킷, Resend 연결과 CI/CD는 아직 구현하지 않았다.
+- 회원·관리자 API는 아직 메일을 보낼 수 없다. 가입 인증과 관리자 초대·비밀번호 재설정도 완료할 수 없다. 앱에 Resend 발송기가 추가되면 키와 발송 설정을 연결한다.
+- legal 버킷은 `enable_legal_bucket`으로 켠다. 원문은 지정된 운영자가 `gcloud storage cp --no-clobber FILE gs://LEGAL_BUCKET/{consent_code}/{version}.md`로 올리며, 이미 있는 파일은 바꾸지 않는다. 운영자의 쓰기 권한은 이 구성에서 부여하지 않는다. 버킷에 파일이 있어도 `consent_document_versions`에 등록해야 조회할 수 있고, 등록 CLI와 Job은 아직 없다.
+- 최초 `OWNER` 발급 Job, 미디어 처리 외 워커, 동의 문서 등록 Job, evidence·audit 버킷, Resend 연결과 CI/CD는 아직 구현하지 않았다.
 - 서브넷은 자동 격리 경계가 아니다. API와 워커를 추가할 때 서비스 계정·DB 계정·네트워크 송신 정책을 함께 설정한다.
 
 ## 가비아에서 Cloud DNS로 이전

@@ -16,6 +16,7 @@ enable_api_dns_record      = false
 enable_admin_api           = false
 enable_admin_load_balancer = false
 enable_admin_dns_record    = false
+enable_legal_bucket        = false
 
 # web_image             = "asia-northeast3-docker.pkg.dev/PROJECT_ID/plasurf-images/web:TAG"
 # admin_web_image       = "asia-northeast3-docker.pkg.dev/PROJECT_ID/plasurf-images/admin-web:TAG"
@@ -25,6 +26,7 @@ enable_admin_dns_record    = false
 # admin_api_image       = "asia-northeast3-docker.pkg.dev/PROJECT_ID/plasurf-images/admin-api:TAG"
 # uploads_bucket_name   = "GLOBALLY_UNIQUE_UPLOADS_BUCKET"
 # media_bucket_name     = "GLOBALLY_UNIQUE_MEDIA_BUCKET"
+# legal_bucket_name     = "GLOBALLY_UNIQUE_LEGAL_BUCKET"
 
 # 소셜 로그인 클라이언트 ID. 비밀값은 Secret Manager에 등록한다.
 # oauth_google_client_id = "GOOGLE_CLIENT_ID"
