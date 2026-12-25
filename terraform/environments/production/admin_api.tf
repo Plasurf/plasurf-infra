@@ -54,7 +54,8 @@ resource "google_cloud_run_v2_service" "admin_api" {
           cpu    = "1"
           memory = "1Gi"
         }
-        cpu_idle          = true
+        # 비밀번호 재설정 메일을 응답 뒤에 보내므로 요청이 없을 때도 CPU를 할당한다.
+        cpu_idle          = false
         startup_cpu_boost = true
       }
 
