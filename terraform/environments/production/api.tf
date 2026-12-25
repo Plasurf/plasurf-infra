@@ -1,0 +1,114 @@
+# 회원 API. 같은 이미지를 media-processor와 함께 쓰고 프로필로 실행 모드를 정한다.
+locals {
+  api_env = {
+    SPRING_PROFILES_ACTIVE = "api"
+    DB_URL                 = local.database_jdbc_url
+    DB_USERNAME            = "plasurf_member"
+    # 최대 3대 기준 18개. DB 최대 연결 50개를 서비스별로 나눈 값이다.
+    SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE = "6"
+
+    PLASURF_ALLOWED_ORIGINS         = "https://${var.web_domain}"
+    PLASURF_WEB_BASE_URL            = "https://${var.web_domain}"
+    PLASURF_OAUTH_CALLBACK_BASE_URL = "https://${var.api_domain}"
+    PLASURF_OAUTH_GOOGLE_CLIENT_ID  = var.oauth_google_client_id
+    PLASURF_OAUTH_KAKAO_CLIENT_ID   = var.oauth_kakao_client_id
+  }
+
+  # 등록되지 않은 버전을 참조하면 배포가 실패하므로 소셜 로그인 비밀은 클라이언트 ID가 있을 때만 연결한다.
+  # Resend 키는 회원 API에 Resend 발송기가 추가되면 연결한다.
+  api_secret_env = merge(
+    {
+      DB_PASSWORD                      = "db-password-member"
+      PLASURF_ACCESS_TOKEN_SIGNING_KEY = "member-access-token-signing-key"
+      PLASURF_EMAIL_CODE_HMAC_KEY      = "member-email-code-hmac-key"
+      PLASURF_LOGIN_THROTTLE_HMAC_KEY  = "member-login-throttle-hmac-key"
+    },
+    var.oauth_google_client_id != "" ? { PLASURF_OAUTH_GOOGLE_CLIENT_SECRET = "member-oauth-google-secret" } : {},
+    var.oauth_kakao_client_id != "" ? { PLASURF_OAUTH_KAKAO_CLIENT_SECRET = "member-oauth-kakao-secret" } : {},
+  )
+}
+
+resource "google_service_account" "api" {
+  count        = var.enable_api ? 1 : 0
+  account_id   = "plasurf-api"
+  display_name = "Plasurf member API runtime"
+  depends_on   = [google_project_service.api]
+}
+
+resource "google_cloud_run_v2_service" "api" {
+  count    = var.enable_api ? 1 : 0
+  name     = "plasurf-api"
+  location = var.region
+
+  # run.app으로 직접 들어오면 X-Forwarded-For를 위조할 수 있으므로 로드밸런서와 내부 요청만 받는다.
+  ingress             = "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER"
+  deletion_protection = true
+
+  template {
+    service_account = google_service_account.api[0].email
+
+    scaling {
+      min_instance_count = 0
+      max_instance_count = 3
+    }
+
+    containers {
+      image = var.api_image
+
+      ports {
+        container_port = 8080
+      }
+
+      # CPU와 메모리는 초기 제안값이다. 운영 지표를 보고 조정한다.
+      resources {
+        limits = {
+          cpu    = "1"
+          memory = "1Gi"
+        }
+        cpu_idle          = true
+        startup_cpu_boost = true
+      }
+
+      dynamic "env" {
+        for_each = local.api_env
+        content {
+          name  = env.key
+          value = env.value
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.api_secret_env
+        content {
+          name = env.key
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.app[env.value].secret_id
+              version = local.secret_versions[env.value]
+            }
+          }
+        }
+      }
+    }
+
+    vpc_access {
+      network_interfaces {
+        network    = google_compute_network.main.name
+        subnetwork = google_compute_subnetwork.workloads["member"].name
+      }
+      egress = "PRIVATE_RANGES_ONLY"
+    }
+  }
+
+  depends_on = [google_secret_manager_secret_iam_member.reader]
+}
+
+# 회원 인증은 앱이 처리하므로 로드밸런서를 거친 익명 호출을 허용한다.
+resource "google_cloud_run_v2_service_iam_member" "api_public" {
+  count    = var.enable_api_load_balancer ? 1 : 0
+  project  = var.project_id
+  location = var.region
+  name     = google_cloud_run_v2_service.api[0].name
+  role     = "roles/run.invoker"
+  member   = "allUsers"
+}

@@ -9,12 +9,25 @@ enable_database          = false
 enable_media_processor   = false
 enable_cloud_dns         = false
 enable_web_dns_record    = false
+enable_migrate_job       = false
+enable_api               = false
+enable_api_load_balancer = false
+enable_api_dns_record    = false
 
 # web_image             = "asia-northeast3-docker.pkg.dev/PROJECT_ID/plasurf-images/web:TAG"
 # admin_web_image       = "asia-northeast3-docker.pkg.dev/PROJECT_ID/plasurf-images/admin-web:TAG"
 # media_processor_image = "asia-northeast3-docker.pkg.dev/PROJECT_ID/plasurf-images/media-processor:TAG"
+# migrate_image         = "asia-northeast3-docker.pkg.dev/PROJECT_ID/plasurf-images/migrate:TAG"
+# api_image             = "asia-northeast3-docker.pkg.dev/PROJECT_ID/plasurf-images/api:TAG"
 # uploads_bucket_name   = "GLOBALLY_UNIQUE_UPLOADS_BUCKET"
 # media_bucket_name     = "GLOBALLY_UNIQUE_MEDIA_BUCKET"
+
+# 소셜 로그인 클라이언트 ID. 비밀값은 Secret Manager에 등록한다.
+# oauth_google_client_id = "GOOGLE_CLIENT_ID"
+# oauth_kakao_client_id  = "KAKAO_CLIENT_ID"
+
+# 비밀값을 교체했을 때 사용할 버전 번호. 비밀값 자체를 넣지 않는다.
+# secret_versions = { "db-password-member" = "2" }
 
 # 예시일 뿐이다. 기존 DNS 제공업체에서 확인한 실제 값만 입력한다.
 # dns_existing_records = {

@@ -11,11 +11,15 @@ flowchart LR
   user[사용자] --> dns[외부 DNS]
   dns -.-> lb[외부 HTTPS 로드밸런서\n고정 IP · 관리형 인증서]
   lb -.-> web[회원 웹\nCloud Run]
+  lb -.-> api[회원 API\nCloud Run]
   admin[관리자 웹\nCloud Run]
 
   subgraph gcp[Google Cloud · 서울 리전]
     lb
     web
+    api
+    secrets[Secret Manager]
+    migrate[migrate\nCloud Run Job]
     admin
     registry[Artifact Registry\n컨테이너 이미지]
     subgraph vpc[plasurf-vpc]
@@ -28,6 +32,10 @@ flowchart LR
     processor -. 원본 읽기 .-> uploads
     processor -. 결과 쓰기 .-> media[변환 미디어 버킷]
     processor -. Direct VPC egress .-> subnets
+    api -. Direct VPC egress .-> subnets
+    migrate -. Direct VPC egress .-> subnets
+    secrets -.-> api
+    secrets -.-> migrate
   end
 ```
 
@@ -36,11 +44,14 @@ flowchart LR
 | 공통 | 필요한 GCP API, Docker용 Artifact Registry, VPC와 4개 서브넷 | 생성 대상 |
 | 회원 웹 | Cloud Run 서비스와 전용 서비스 계정 | 비활성화 |
 | 회원 웹 로드밸런서 | 외부 HTTPS 로드밸런서, 고정 IP, 관리형 인증서, HTTP→HTTPS 리디렉션. 회원 웹 활성화 필요 | 비활성화 |
+| 회원 API | Cloud Run 서비스와 전용 서비스 계정, 로드밸런서의 API 도메인 경로와 인증서. 데이터베이스 활성화 필요 | 비활성화 |
+| 비밀값 | Secret Manager 항목과 실행 주체별 읽기 권한. 데이터베이스와 함께 생성하며 값은 직접 등록 | 비활성화 |
+| 마이그레이션 | Flyway를 실행하는 Cloud Run Job과 전용 서비스 계정. 데이터베이스 활성화 필요 | 비활성화 |
 | 관리자 웹 | Cloud Run 서비스와 전용 서비스 계정. 공개 호출 권한과 라우팅은 미설정 | 비활성화 |
 | 데이터베이스 | Private Services Access와 Cloud SQL for PostgreSQL 18. 사설 IP, 자동 백업 및 시점 복구 | 비활성화 |
 | 미디어 처리 | 업로드·결과 버킷, Storage 알림, Pub/Sub 인증 푸시, 내부 Cloud Run 서비스. 데이터베이스 활성화 필요 | 비활성화 |
 
-회원 웹 도메인의 DNS는 Terraform 외부에서 설정한다. 관리자 웹은 접근 보호와 라우팅이 정해지기 전까지 사용할 수 없다. 미디어 처리기의 DB 연결·인증은 아직 구현되지 않았으며, 서브넷 자체가 서비스 간 격리를 보장하지 않는다. 회원·관리자 API, 그 외 워커, 마이그레이션 실행 수단 및 CI/CD 등도 아직 이 구성에 포함되지 않는다.
+회원 웹 도메인의 DNS는 Terraform 외부에서 설정한다. 관리자 웹은 접근 보호와 라우팅이 정해지기 전까지 사용할 수 없다. 미디어 처리기의 DB 연결·인증은 아직 구현되지 않았으며, 서브넷 자체가 서비스 간 격리를 보장하지 않는다. 관리자 API, 그 외 워커 및 CI/CD 등도 아직 이 구성에 포함되지 않는다.
 
 ## 디렉터리와 운영
 

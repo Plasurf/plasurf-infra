@@ -1,4 +1,4 @@
-# 현재 공개 가능한 회원 웹만 연결한다. 관리자 인증 경계와 API는 추후 추가한다.
+# 회원 웹과 회원 API를 도메인으로 나눈다. 관리자 경로는 추후 추가한다.
 resource "google_compute_region_network_endpoint_group" "web" {
   count                 = var.enable_web_load_balancer ? 1 : 0
   name                  = "plasurf-web-neg"
@@ -33,17 +33,66 @@ resource "google_compute_managed_ssl_certificate" "web" {
   }
 }
 
+resource "google_compute_region_network_endpoint_group" "api" {
+  count                 = var.enable_api_load_balancer ? 1 : 0
+  name                  = "plasurf-api-neg"
+  region                = var.region
+  network_endpoint_type = "SERVERLESS"
+
+  cloud_run {
+    service = google_cloud_run_v2_service.api[0].name
+  }
+}
+
+resource "google_compute_backend_service" "api" {
+  count                 = var.enable_api_load_balancer ? 1 : 0
+  name                  = "plasurf-api-backend"
+  protocol              = "HTTP"
+  load_balancing_scheme = "EXTERNAL_MANAGED"
+  backend {
+    group = google_compute_region_network_endpoint_group.api[0].id
+  }
+}
+
+# 도메인을 바꾸면 인증서가 교체되므로, 회원 웹 인증서에 더하지 않고 따로 둔다.
+resource "google_compute_managed_ssl_certificate" "api" {
+  count = var.enable_api_load_balancer ? 1 : 0
+  name  = "plasurf-api-certificate"
+  managed {
+    domains = [var.api_domain]
+  }
+}
+
 resource "google_compute_url_map" "web" {
   count           = var.enable_web_load_balancer ? 1 : 0
   name            = "plasurf-web-url-map"
   default_service = google_compute_backend_service.web[0].id
+
+  dynamic "host_rule" {
+    for_each = google_compute_backend_service.api
+    content {
+      hosts        = [var.api_domain]
+      path_matcher = "api"
+    }
+  }
+
+  dynamic "path_matcher" {
+    for_each = google_compute_backend_service.api
+    content {
+      name            = "api"
+      default_service = path_matcher.value.id
+    }
+  }
 }
 
 resource "google_compute_target_https_proxy" "web" {
-  count            = var.enable_web_load_balancer ? 1 : 0
-  name             = "plasurf-web-https"
-  url_map          = google_compute_url_map.web[0].id
-  ssl_certificates = [google_compute_managed_ssl_certificate.web[0].id]
+  count   = var.enable_web_load_balancer ? 1 : 0
+  name    = "plasurf-web-https"
+  url_map = google_compute_url_map.web[0].id
+  ssl_certificates = concat(
+    google_compute_managed_ssl_certificate.web[*].id,
+    google_compute_managed_ssl_certificate.api[*].id,
+  )
 }
 
 resource "google_compute_global_forwarding_rule" "https" {
