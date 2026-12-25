@@ -25,6 +25,7 @@ locals {
       PLASURF_ACCESS_TOKEN_SIGNING_KEY = "member-access-token-signing-key"
       PLASURF_EMAIL_CODE_HMAC_KEY      = "member-email-code-hmac-key"
       PLASURF_LOGIN_THROTTLE_HMAC_KEY  = "member-login-throttle-hmac-key"
+      PLASURF_PASSWORD_RESET_HMAC_KEY  = "member-password-reset-hmac-key"
     },
     var.oauth_google_client_id != "" ? { PLASURF_OAUTH_GOOGLE_CLIENT_SECRET = "member-oauth-google-secret" } : {},
     var.oauth_kakao_client_id != "" ? { PLASURF_OAUTH_KAKAO_CLIENT_SECRET = "member-oauth-kakao-secret" } : {},
@@ -68,7 +69,8 @@ resource "google_cloud_run_v2_service" "api" {
           cpu    = "1"
           memory = "1Gi"
         }
-        cpu_idle          = true
+        # 비밀번호 재설정 메일을 응답 뒤에 보내므로 요청이 없을 때도 CPU를 할당한다.
+        cpu_idle          = false
         startup_cpu_boost = true
       }
 

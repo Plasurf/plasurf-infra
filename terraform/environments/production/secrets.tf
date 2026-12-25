@@ -9,6 +9,7 @@ locals {
     "member-access-token-signing-key" = "api"
     "member-email-code-hmac-key"      = "api"
     "member-login-throttle-hmac-key"  = "api"
+    "member-password-reset-hmac-key"  = "api"
     "member-oauth-google-secret"      = "api"
     "member-oauth-kakao-secret"       = "api"
     "member-resend-api-key"           = "api"
