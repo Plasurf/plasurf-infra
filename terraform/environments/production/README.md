@@ -1,17 +1,18 @@
 # 운영 Terraform 구성
 
-서울 리전의 VPC와 서브넷, Artifact Registry, 선택적인 Cloud SQL·웹·회원 API·migrate Job·media-processor를 정의한다. 이 구성은 검토용 초안이며 GCP 리소스를 생성하거나 적용하지 않았다.
+서울 리전의 VPC와 서브넷, Artifact Registry, 선택적인 Cloud SQL·웹·회원 API·관리자 API·migrate Job·media-processor를 정의한다. 이 구성은 검토용 초안이며 GCP 리소스를 생성하거나 적용하지 않았다.
 
 ## 파일
 
 - `main.tf`: 필요한 API와 컨테이너 이미지 저장소
 - `network.tf`: 단일 VPC, 회원·관리자·작업자·미디어용 서브넷 및 Cloud SQL 사설 연결
 - `database.tf`: PostgreSQL 18, Enterprise, 내부 IP, 자동 백업과 시점 복구
-- `dns.tf`: Cloud DNS 공개 영역, 기존 레코드와 선택적인 회원 웹·API A 레코드
-- `web.tf`, `load_balancer.tf`: 웹 Cloud Run 서비스와 회원 웹·API용 HTTPS 로드밸런서
+- `dns.tf`: Cloud DNS 공개 영역, 기존 레코드와 선택적인 회원 웹·API·관리자 A 레코드
+- `web.tf`, `load_balancer.tf`: 웹 Cloud Run 서비스와 회원 웹·API·관리자 도메인용 HTTPS 로드밸런서
 - `secrets.tf`: Secret Manager 항목과 실행 주체별 읽기 권한
 - `migrate.tf`: 배포 직전에 실행하는 Flyway Job
 - `api.tf`: 회원 API Cloud Run 서비스
+- `admin_api.tf`: 관리자 API Cloud Run 서비스와 관리자 링크 토큰의 로그 제외
 - `media.tf`: 내부 Cloud Run 서비스, Storage 알림과 인증된 Pub/Sub 푸시
 - `variables.tf`, `outputs.tf`: 운영 입력과 주요 결과
 
@@ -25,23 +26,28 @@
 
 변경 전에는 항상 계획의 삭제·교체를 확인한다. 활성화한 옵션을 다시 `false`로 바꾸는 것은 해당 리소스의 삭제를 계획할 수 있다. Cloud SQL과 Cloud Run은 삭제 방지 설정을 사용한다. 원격 상태에는 비밀값이 포함될 수도 있으므로 접근을 제한한다.
 
-## 회원 API까지 켜는 순서
+## API까지 켜는 순서
 
 비밀값 버전이 없으면 Job과 서비스를 만들 수 없으므로 나눠 적용한다.
 
 1. `enable_database = true`로 Cloud SQL과 비밀값 항목을 만든다.
-2. 비밀값마다 첫 버전을 등록한다. `db-password-*`에는 영문과 숫자로 만든 서로 다른 값, 서명 키와 HMAC 키에는 서로 다른 32바이트 이상 무작위 값을 사용한다. 소셜 로그인 비밀은 해당 클라이언트 ID를 입력할 때만 필요하다. `member-resend-api-key`는 아직 서비스에 연결하지 않는다.
+2. 비밀값마다 첫 버전을 등록한다. `db-password-*`에는 영문과 숫자로 만든 서로 다른 값, 서명 키와 HMAC 키에는 서로 다른 32바이트 이상 무작위 값을 사용한다. 소셜 로그인 비밀은 해당 클라이언트 ID를 입력할 때만 필요하다. `member-resend-api-key`와 `admin-resend-api-key`는 아직 서비스에 연결하지 않는다.
 3. DB의 `postgres` 계정으로 접속해 역할을 만든다. 비밀번호는 2번에서 등록한 값과 같아야 한다. Cloud SQL API나 콘솔에서 만든 사용자는 `cloudsqlsuperuser` 권한을 받으므로 SQL로 만든다.
 
    ```sql
    CREATE ROLE plasurf_migrate LOGIN PASSWORD 'MIGRATE_PASSWORD';
    CREATE ROLE plasurf_member LOGIN PASSWORD 'MEMBER_PASSWORD';
+   CREATE ROLE plasurf_admin LOGIN PASSWORD 'ADMIN_PASSWORD';
    GRANT plasurf_migrate TO postgres;
    ALTER DATABASE plasurf OWNER TO plasurf_migrate;
    ```
 
 4. 저장소 루트에서 `docker buildx build --platform linux/amd64 -t MIGRATE_IMAGE --push migrations`로 이미지를 올리고 `enable_migrate_job = true`로 Job을 만든다. `gcloud run jobs execute plasurf-migrate --region asia-northeast3 --wait`로 실행하고 성공을 확인한다.
 5. `enable_api = true`로 회원 API를 만든다. 공개하려면 `enable_web_load_balancer`와 `enable_api_load_balancer`를 켜고, API 도메인의 A 레코드를 출력 IP로 지정한다. Cloud DNS를 사용하면 `enable_api_dns_record`로 만들 수 있다.
+
+6. `enable_admin_api = true`로 관리자 API를 만든다. 관리자 도메인은 관리자 웹이 실제 API를 사용하는 이미지로 바뀐 뒤 `enable_admin_web`과 `enable_admin_load_balancer`를 켜서 공개한다. DNS는 회원 API와 같은 방식으로 `enable_admin_dns_record`를 사용한다.
+
+DB 역할을 마이그레이션 뒤에 만들었다면 migrate Job을 다시 실행해야 테이블 권한이 부여된다.
 
 비밀값을 교체할 때는 새 버전을 등록하고 `secret_versions`의 번호를 바꿔 배포한다. DB 비밀번호는 DB 역할의 비밀번호도 함께 바꾼다.
 
@@ -50,11 +56,11 @@
 - 모든 선택적 서비스는 기본적으로 꺼져 있다. 기본 구성은 API 활성화, VPC·서브넷, Artifact Registry를 포함하며 적용 시 리소스가 생긴다.
 - 이미지 저장소 `plasurf-images`는 이 구성에서만 관리한다. 30일이 지난 이미지는 정리하고 이미지별 최근 10개는 남긴다. CI의 이미지 쓰기 권한은 아직 정의하지 않았다. 배포에는 검증된 이미지 digest를 사용한다.
 - 웹 이미지는 입력값이며 실제 빌드·레지스트리 업로드는 별도다. 회원 웹 로드밸런서는 별도 플래그로 켠다. DNS A 레코드를 출력 IP로 설정해야 관리형 인증서가 발급된다. URL map은 회원 웹과 선택적인 회원 API를 도메인으로 나눈다.
-- 관리자 웹은 현재 mock 인증이므로 서비스 생성 시에도 공개 호출 권한이나 로드밸런서 경로를 설정하지 않는다. 관리자 접근 보호·도메인·인증을 결정하고 추가해야 사용할 수 있다.
-- Cloud SQL은 기본 비활성화다. DB 역할은 위 순서의 SQL로 직접 만든다. 최대 연결 50개 중 회원 API가 인스턴스당 6개, 최대 3대에서 18개를 사용한다. SQL 마이그레이션은 로컬 PostgreSQL 18.7에서 V17까지 적용을 확인했으며 Cloud SQL에서는 검증 전이다.
+- **관리자 도메인은 아직 공개하지 않는다.** 관리자 웹은 현재 mock으로 동작하고 이미지를 만드는 Dockerfile도 없다. `enable_admin_load_balancer`를 켜면 `admin.plasurf.com/api/*`는 관리자 API로, 나머지는 관리자 웹으로 보낸다. 관리자 웹의 `/invitation`과 `/password-reset/confirm` 응답에는 웹 이미지에서 `Referrer-Policy: no-referrer`를 적용해야 한다.
+- Cloud SQL은 기본 비활성화다. DB 역할은 위 순서의 SQL로 직접 만든다. 최대 연결 50개 중 회원 API가 인스턴스당 6개로 최대 18개, 관리자 API가 인스턴스당 4개로 최대 8개를 사용한다. SQL 마이그레이션은 로컬 PostgreSQL 18.7에서 V17까지 적용을 확인했으며 Cloud SQL에서는 검증 전이다.
 - media-processor는 기본 비활성화다. 내부 ingress, 인증 필수, 전용 Pub/Sub 푸시 계정, Storage 알림, 원본 2일 삭제 규칙과 업로드 CORS는 정의했다. 인스턴스는 1 vCPU·2GiB로 한 번에 한 건을 처리하고 요청은 75초로 제한한다. CORS는 `PUT`과 `Content-Type`·`x-goog-content-length-range` 헤더만 허용하므로 API가 발급하는 업로드 메서드·헤더와 맞춰야 한다. DB 인증·연결 환경 변수와 Secret Manager, 나머지 버킷의 접근, 재시도 간격·데드레터·알림은 애플리케이션 계약 및 운영 정책 확정 후 추가한다. 코드가 준비되기 전 켜면 실제 처리되지 않는 이벤트가 쌓일 수 있다.
-- 회원 API는 아직 메일을 보낼 수 없다. 앱에 Resend 발송기가 추가되면 키와 발송 설정을 연결한다. legal 버킷이 없어 동의 문서 원문 조회도 `503`을 반환한다.
-- 관리자 API와 관리자 라우팅, 미디어 처리 외 워커, evidence·legal·audit 버킷, Resend 연결과 CI/CD는 아직 구현하지 않았다.
+- 회원·관리자 API는 아직 메일을 보낼 수 없다. 가입 인증과 관리자 초대·비밀번호 재설정도 완료할 수 없다. 앱에 Resend 발송기가 추가되면 키와 발송 설정을 연결한다. legal 버킷이 없어 동의 문서 원문 조회도 `503`을 반환한다.
+- 최초 `OWNER` 발급 Job, 미디어 처리 외 워커, evidence·legal·audit 버킷, Resend 연결과 CI/CD는 아직 구현하지 않았다.
 - 서브넷은 자동 격리 경계가 아니다. API와 워커를 추가할 때 서비스 계정·DB 계정·네트워크 송신 정책을 함께 설정한다.
 
 ## 가비아에서 Cloud DNS로 이전
@@ -68,4 +74,4 @@ Cloud DNS는 기본적으로 비활성화되어 있다. 영역을 생성해도 �
 5. 가비아에서 **My가비아 → 서비스 관리 → 도메인 통합 관리툴 → 도메인 선택 → 네임서버**로 이동해 Cloud DNS가 출력한 네임서버를 모두 등록하고 소유자 인증 후 적용한다. 기존 DNS는 전파와 검증이 끝날 때까지 유지한다.
 6. `dig NS plasurf.com +short` 등으로 위임 전환을 확인하고, 기존 웹·메일·도메인 인증 등 실제 서비스도 확인한다. DNS 전파는 시간이 걸릴 수 있다.
 
-로드밸런서로 웹을 전환할 때는 별도 작업으로 계획한다. `enable_web_dns_record = true`를 지정하고 같은 이름·타입의 기존 A 레코드는 목록에서 제거한다. 이미 Terraform이 기존 A 레코드를 관리 중이었다면 서로 다른 리소스 주소 사이의 삭제·생성이 계획될 수 있으므로, 적용 전 상태 이전 등을 검토해 단절이나 충돌을 방지한다. 기존 AAAA나 CNAME, 트래픽 전환과 인증서 검증에 미치는 영향도 확인한다. 회원 API 레코드는 `enable_api_dns_record`로 따로 켜며, 관리자 레코드는 아직 자동 생성하지 않는다. 예시 tfvars의 DNS 값은 실제 운영값이 아니다.
+로드밸런서로 웹을 전환할 때는 별도 작업으로 계획한다. `enable_web_dns_record = true`를 지정하고 같은 이름·타입의 기존 A 레코드는 목록에서 제거한다. 이미 Terraform이 기존 A 레코드를 관리 중이었다면 서로 다른 리소스 주소 사이의 삭제·생성이 계획될 수 있으므로, 적용 전 상태 이전 등을 검토해 단절이나 충돌을 방지한다. 기존 AAAA나 CNAME, 트래픽 전환과 인증서 검증에 미치는 영향도 확인한다. 회원 API 레코드는 `enable_api_dns_record`, 관리자 레코드는 `enable_admin_dns_record`로 따로 켠다. 예시 tfvars의 DNS 값은 실제 운영값이 아니다.
