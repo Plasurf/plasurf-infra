@@ -43,3 +43,12 @@ resource "google_dns_record_set" "api" {
   ttl          = 300
   rrdatas      = [google_compute_global_address.web[0].address]
 }
+
+resource "google_dns_record_set" "admin" {
+  count        = var.enable_admin_dns_record ? 1 : 0
+  managed_zone = google_dns_managed_zone.public[0].name
+  name         = "${var.admin_domain}."
+  type         = "A"
+  ttl          = 300
+  rrdatas      = [google_compute_global_address.web[0].address]
+}

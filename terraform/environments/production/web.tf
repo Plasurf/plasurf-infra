@@ -37,7 +37,7 @@ resource "google_cloud_run_v2_service" "web" {
   depends_on = [google_project_service.api]
 }
 
-# 공개 회원 웹에만 익명 호출을 허용한다. 관리자 웹은 인증 경계 확정 전 공개하지 않는다.
+# 회원 웹의 익명 호출을 허용한다. 관리자 웹은 enable_admin_load_balancer를 켤 때 함께 허용한다.
 resource "google_cloud_run_v2_service_iam_member" "web_public" {
   count    = var.enable_web_load_balancer ? 1 : 0
   project  = var.project_id

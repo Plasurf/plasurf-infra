@@ -32,6 +32,34 @@ BEGIN
         TO plasurf_member;
     END IF;
 
+    -- 관리자 백엔드. 회원의 인증 정보와 소셜 관계에는 권한을 주지 않는다.
+    IF to_regclass('audit_outbox') IS NOT NULL AND to_regrole('plasurf_admin') IS NOT NULL THEN
+        GRANT SELECT, INSERT, UPDATE, DELETE ON
+            -- 관리자 계정, 역할, 인증
+            admin_accounts, admin_roles, admin_role_assignments, admin_account_tokens, admin_sessions,
+            -- 장소, 사진, 분류
+            places, place_photos, place_photo_uploads, place_categories, place_category_assignments,
+            place_labels, place_label_assignments
+        TO plasurf_admin;
+
+        -- 제한 기록은 지우지 않는다. 보관 기한이 지난 기록은 worker가 정리한다.
+        GRANT SELECT, INSERT, UPDATE ON moderation_actions TO plasurf_admin;
+        GRANT SELECT, INSERT ON moderation_action_reports TO plasurf_admin;
+
+        -- 파일 삭제 작업과 감사 이벤트는 등록만 한다. 상태는 worker가 갱신한다.
+        GRANT SELECT, INSERT ON media_deletion_jobs, audit_outbox TO plasurf_admin;
+
+        -- 신고 처리와 장소 관리에 필요한 회원 자료는 읽기만 한다.
+        GRANT SELECT ON
+            accounts, profiles, profile_places, posts, media, profile_place_photos, post_photos,
+            reports, report_snapshots,
+            place_external_ids, place_category_mappings
+        TO plasurf_admin;
+
+        -- 조치에 연결할 신고를 FOR SHARE로 잠그려면 한 컬럼 이상의 UPDATE 권한이 필요하다. 신고 내용은 바꿀 수 없다.
+        GRANT UPDATE (id) ON reports TO plasurf_admin;
+    END IF;
+
     -- V13보다 앞선 버전까지만 적용하면 행 수준 보안이 없으므로 권한을 주지 않는다.
     IF EXISTS (SELECT 1 FROM pg_class WHERE oid = to_regclass('login_throttles') AND relrowsecurity) THEN
         IF to_regrole('plasurf_member') IS NOT NULL THEN

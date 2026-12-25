@@ -22,7 +22,7 @@ variable "enable_web" {
 }
 
 variable "enable_admin_web" {
-  description = "관리자 웹 Cloud Run 서비스 생성 여부. 기본적으로 호출 권한은 부여하지 않는다."
+  description = "관리자 웹 Cloud Run 서비스 생성 여부. enable_admin_load_balancer를 켜기 전에는 호출 권한을 부여하지 않는다."
   type        = bool
   default     = false
 }
@@ -102,6 +102,13 @@ variable "dns_existing_records" {
       !(record.name == "${var.api_domain}." && contains(["A", "CNAME"], record.type))
     ])
     error_message = "회원 API A 레코드를 자동 생성할 때 기존 레코드 목록에 같은 이름의 A 또는 CNAME 레코드를 넣을 수 없습니다."
+  }
+  validation {
+    condition = !var.enable_admin_dns_record || alltrue([
+      for record in values(var.dns_existing_records) :
+      !(record.name == "${var.admin_domain}." && contains(["A", "CNAME"], record.type))
+    ])
+    error_message = "관리자 A 레코드를 자동 생성할 때 기존 레코드 목록에 같은 이름의 A 또는 CNAME 레코드를 넣을 수 없습니다."
   }
   validation {
     condition     = var.enable_cloud_dns || length(var.dns_existing_records) == 0
@@ -256,6 +263,56 @@ variable "enable_api_dns_record" {
   validation {
     condition     = !var.enable_api_dns_record || (var.enable_cloud_dns && var.enable_api_load_balancer && endswith("${var.api_domain}.", ".${var.dns_zone_domain}"))
     error_message = "회원 API DNS 연결에는 Cloud DNS, 회원 API 로드밸런서 연결, 영역 안에 속한 API 도메인이 필요합니다."
+  }
+}
+
+variable "enable_admin_api" {
+  description = "관리자 API Cloud Run 서비스 생성 여부. 비밀값 등록과 마이그레이션 뒤에 켠다."
+  type        = bool
+  default     = false
+  validation {
+    condition     = !var.enable_admin_api || var.enable_database
+    error_message = "관리자 API를 활성화하려면 enable_database가 필요합니다."
+  }
+}
+
+variable "admin_api_image" {
+  description = "관리자 API 컨테이너 이미지 URI"
+  type        = string
+  default     = ""
+  validation {
+    condition     = !var.enable_admin_api || trimspace(var.admin_api_image) != ""
+    error_message = "관리자 API를 활성화하려면 admin_api_image를 지정하세요."
+  }
+}
+
+variable "admin_domain" {
+  description = "관리자 웹과 관리자 API가 함께 쓰는 도메인"
+  type        = string
+  default     = "admin.plasurf.com"
+  validation {
+    condition     = !contains([var.web_domain, var.api_domain], var.admin_domain)
+    error_message = "관리자 도메인은 회원 웹·API 도메인과 달라야 합니다."
+  }
+}
+
+variable "enable_admin_load_balancer" {
+  description = "로드밸런서에 관리자 도메인을 연결하고 익명 호출을 허용한다. 관리자 웹이 실제 API를 사용하는 이미지일 때 켠다."
+  type        = bool
+  default     = false
+  validation {
+    condition     = !var.enable_admin_load_balancer || (var.enable_admin_api && var.enable_admin_web && var.enable_web_load_balancer)
+    error_message = "관리자 도메인 연결에는 enable_admin_api, enable_admin_web, enable_web_load_balancer가 필요합니다."
+  }
+}
+
+variable "enable_admin_dns_record" {
+  description = "Cloud DNS의 관리자 A 레코드를 로드밸런서 IP로 연결한다."
+  type        = bool
+  default     = false
+  validation {
+    condition     = !var.enable_admin_dns_record || (var.enable_cloud_dns && var.enable_admin_load_balancer && endswith("${var.admin_domain}.", ".${var.dns_zone_domain}"))
+    error_message = "관리자 DNS 연결에는 Cloud DNS, 관리자 로드밸런서 연결, 영역 안에 속한 관리자 도메인이 필요합니다."
   }
 }
 

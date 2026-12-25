@@ -39,5 +39,6 @@ resource "google_sql_database" "plasurf" {
 
 locals {
   # Cloud SQL 내부 IP로 암호화해 접속한다. 데이터베이스를 켠 구성에서만 사용한다.
-  database_jdbc_url = var.enable_database ? "jdbc:postgresql://${google_sql_database_instance.postgres[0].private_ip_address}:5432/${google_sql_database.plasurf[0].name}?sslmode=require" : null
+  database_r2dbc_url = var.enable_database ? "r2dbc:postgresql://${google_sql_database_instance.postgres[0].private_ip_address}:5432/${google_sql_database.plasurf[0].name}?sslMode=require" : null
+  database_jdbc_url  = var.enable_database ? "jdbc:postgresql://${google_sql_database_instance.postgres[0].private_ip_address}:5432/${google_sql_database.plasurf[0].name}?sslmode=require" : null
 }

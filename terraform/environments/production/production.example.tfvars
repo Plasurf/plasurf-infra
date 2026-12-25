@@ -2,23 +2,27 @@ project_id = "REPLACE_WITH_GCP_PROJECT_ID"
 region     = "asia-northeast3"
 
 # 실제 배포 준비가 된 항목만 활성화한다.
-enable_web               = false
-enable_admin_web         = false
-enable_web_load_balancer = false
-enable_database          = false
-enable_media_processor   = false
-enable_cloud_dns         = false
-enable_web_dns_record    = false
-enable_migrate_job       = false
-enable_api               = false
-enable_api_load_balancer = false
-enable_api_dns_record    = false
+enable_web                 = false
+enable_admin_web           = false
+enable_web_load_balancer   = false
+enable_database            = false
+enable_media_processor     = false
+enable_cloud_dns           = false
+enable_web_dns_record      = false
+enable_migrate_job         = false
+enable_api                 = false
+enable_api_load_balancer   = false
+enable_api_dns_record      = false
+enable_admin_api           = false
+enable_admin_load_balancer = false
+enable_admin_dns_record    = false
 
 # web_image             = "asia-northeast3-docker.pkg.dev/PROJECT_ID/plasurf-images/web:TAG"
 # admin_web_image       = "asia-northeast3-docker.pkg.dev/PROJECT_ID/plasurf-images/admin-web:TAG"
 # media_processor_image = "asia-northeast3-docker.pkg.dev/PROJECT_ID/plasurf-images/media-processor:TAG"
 # migrate_image         = "asia-northeast3-docker.pkg.dev/PROJECT_ID/plasurf-images/migrate:TAG"
 # api_image             = "asia-northeast3-docker.pkg.dev/PROJECT_ID/plasurf-images/api:TAG"
+# admin_api_image       = "asia-northeast3-docker.pkg.dev/PROJECT_ID/plasurf-images/admin-api:TAG"
 # uploads_bucket_name   = "GLOBALLY_UNIQUE_UPLOADS_BUCKET"
 # media_bucket_name     = "GLOBALLY_UNIQUE_MEDIA_BUCKET"
 
