@@ -957,7 +957,7 @@ erDiagram
 | `code` | `text` | 필수 | 등록 후 고정하는 레이블 코드. 레이블 내 고유 |
 | `name` | `text` | 필수 | 앞뒤 공백을 제거하고 NFC로 정규화한 표시 이름. 1~50 코드 포인트 |
 | `description` | `text` | 선택 | 관리자용 부여 기준 설명. NFC 정규화한 일반 텍스트로 1~500 코드 포인트 |
-| `type` | `text` | 필수(예정) | `cuisine`, `menu`, `atmosphere`, `amenity`, `visit_condition` 중 하나. 현재 SQL은 [필수 제약 추가 전](README.md#분류-역할-권한과-제한-종료-함수)이라 `NULL`을 허용 |
+| `type` | `text` | 필수 | `cuisine`, `menu`, `atmosphere`, `amenity`, `visit_condition` 중 하나 |
 | `active` | `boolean` | 필수 | 사용 여부. 기본값 `true` |
 | `created_at` | `timestamptz` | 필수 | 생성 시각 |
 | `updated_at` | `timestamptz` | 필수 | 수정 시각 |
