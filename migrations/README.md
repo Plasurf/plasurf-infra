@@ -18,7 +18,7 @@
 
 `plasurf_member`의 테이블 권한은 `afterMigrate__zz_service_role_grants.sql`에서 부여한다. 담당 테이블은 읽고 쓰며, 파일 삭제 작업과 감사 이벤트는 조회와 등록만, 장소·분류·제한 기록·동의 문서는 조회만 할 수 있다. 관리자 테이블과 Flyway 이력에는 권한이 없다. 회원 API가 쓰는 테이블을 추가하면 이 파일도 함께 고친다.
 
-`plasurf_admin`은 관리자 테이블과 장소·분류를 읽고 쓴다. 제한 기록은 삭제할 수 없고, 신고와 회원 자료는 조회만 할 수 있다. 회원의 비밀번호·세션·소셜 계정과 소셜 관계에는 권한이 없다. `reports.id`의 `UPDATE` 권한은 조치에 연결할 신고를 `FOR SHARE`로 잠그기 위한 것이다.
+`plasurf_admin`은 관리자 테이블과 장소·분류를 읽고 쓴다. 제한 기록은 삭제할 수 없고, 신고와 회원 자료는 조회만 할 수 있다. 회원의 비밀번호·세션·소셜 계정과 소셜 관계에는 권한이 없다. `reports.id`의 `UPDATE` 권한은 조치에 연결할 신고를, `posts.id`·`profiles.id`·`profile_places.id`의 `UPDATE` 권한은 제한할 대상을 `FOR SHARE`로 잠그기 위한 것이다. 대상을 잠그는 관리자 API를 배포하기 전에 migrate Job을 실행해 이 권한을 먼저 적용한다.
 
 콜백은 권한을 추가만 한다. 이미 부여한 권한을 줄일 때는 `REVOKE`를 새 마이그레이션에 넣고 콜백에서도 뺀다. 회원 API 저장소의 `flyway-callbacks/afterMigrate__member_grants.sql`은 로컬·테스트용이며 이 파일보다 먼저 실행된다.
 
