@@ -1,6 +1,6 @@
 # Plasurf 전체 ERD
 
-기준: [관계형 데이터 모델](../../../plasurf-docs/design/data-model.md)의 2026-12-05 초기 모델에 재설정 요청 집계를 반영했다. 전체 관계도 아래에 45개 테이블의 컬럼과 제약을 정리한다.
+기준: [관계형 데이터 모델](../../../plasurf-docs/design/data-model.md)의 2026-12-05 초기 모델에 재설정 요청 집계와 신고 사유 제약을 반영했다. 전체 관계도 아래에 45개 테이블의 컬럼과 제약을 정리한다.
 
 > Mermaid의 실선과 점선은 식별 관계를 나타내며 FK 유무를 뜻하지 않는다. 관계 설명에 논리 대상이라고 표시된 연결은 일반 FK가 아니다. 원본 관계도에서 생략한 FK나 복합 제약도 있으므로 이 그림만으로 마이그레이션을 작성하지 않는다.
 
@@ -818,7 +818,7 @@ erDiagram
 | `expires_at` | `timestamptz` | 필수 | 요청 시각에서 60분 뒤 |
 
 - 집계에는 `(realm, scope_type, scope_key, requested_at)`, 만료 정리에는 `(expires_at)` 인덱스를 사용한다.
-- 행 수준 보안으로 회원·관리자 API는 자기 영역만 조회·삽입할 수 있다. worker는 두 영역에서 만료된 행만 조회·삭제할 수 있다. [서비스 역할](README.md#재설정-집계-권한)
+- 행 수준 보안으로 회원·관리자 API는 자기 영역만 조회·삽입할 수 있다. worker는 두 영역에서 만료된 행만 조회·삭제할 수 있다. [서비스 역할](README.md#재설정-집계-권한과-신고-사유-제약)
 
 ## 2. 공용 장소·카테고리·레이블
 
@@ -1238,7 +1238,7 @@ erDiagram
 | `owner_profile_id_at_report` | `uuid` | 필수 | FK → `profiles.id`. 대상이 프로필이면 대상 프로필, 게시글·대표 리뷰면 당시 작성 프로필 |
 | `owner_account_id_at_report` | `uuid` | 필수 | FK → `accounts.id`. 당시 소유 계정 |
 | `reporter_profile_id` | `uuid` | 필수 | FK → `profiles.id`. JWT에서 확인한 신고 프로필 |
-| `reason_code` | `text` | 필수 | 신고자가 선택한 사유 코드 |
+| `reason_code` | `text` | 필수 | `CHECK`로 `SPAM`, `HARASSMENT`, `HATE`, `SEXUAL_CONTENT`, `IMPERSONATION`, `OTHER`만 허용 |
 | `description` | `text` | 선택 | 추가 설명. 최대 1,000자 |
 | `created_at` | `timestamptz` | 필수 | 접수 시각 |
 | `retain_until` | `timestamptz` | 필수 | 접수 후 90일인 기본 보관 기한. 조회와 파기 시 연결된 조치의 보존 조건도 적용 |
