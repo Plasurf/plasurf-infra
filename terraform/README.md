@@ -22,6 +22,7 @@ flowchart LR
     adminapi
     secrets[Secret Manager]
     migrate[migrate\nCloud Run Job]
+    consent[동의 문서 등록\nCloud Run Job]
     admin
     registry[Artifact Registry\n컨테이너 이미지]
     subgraph vpc[plasurf-vpc]
@@ -38,6 +39,9 @@ flowchart LR
     migrate -. Direct VPC egress .-> subnets
     adminapi -. Direct VPC egress .-> subnets
     api -. 동의 문서 읽기 .-> legal[동의 문서 버킷]
+    consent -. 동의 문서 읽기 .-> legal
+    consent -. Direct VPC egress .-> subnets
+    secrets -.-> consent
     secrets -.-> api
     secrets -.-> adminapi
     secrets -.-> migrate
@@ -50,7 +54,7 @@ flowchart LR
 | 회원 웹 | Cloud Run 서비스와 전용 서비스 계정 | 비활성화 |
 | 회원 웹 로드밸런서 | 외부 HTTPS 로드밸런서, 고정 IP, 관리형 인증서, HTTP→HTTPS 리디렉션. 회원 웹 활성화 필요 | 비활성화 |
 | 회원 API | Cloud Run 서비스와 전용 서비스 계정, 로드밸런서의 API 도메인 경로와 인증서. 데이터베이스 활성화 필요 | 비활성화 |
-| 동의 문서 | 원문 버킷과 회원 API의 읽기 권한 | 비활성화 |
+| 동의 문서 | 원문 버킷과 회원 API의 읽기 권한. 수동으로 실행하는 등록 Job과 운영자의 실행 권한은 데이터베이스와 버킷 활성화 필요 | 비활성화 |
 | 비밀값 | Secret Manager 항목과 실행 주체별 읽기 권한. 데이터베이스와 함께 생성하며 값은 직접 등록 | 비활성화 |
 | 마이그레이션 | Flyway를 실행하는 Cloud Run Job과 전용 서비스 계정. 데이터베이스 활성화 필요 | 비활성화 |
 | 관리자 API | Cloud Run 서비스와 전용 서비스 계정. 데이터베이스 활성화 필요 | 비활성화 |

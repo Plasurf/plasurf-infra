@@ -5,6 +5,7 @@ locals {
     "db-password-migrate"             = "migrate"
     "db-password-member"              = "api"
     "db-password-admin"               = "admin_api"
+    "db-password-consent"             = "consent"
     "member-access-token-signing-key" = "api"
     "member-email-code-hmac-key"      = "api"
     "member-login-throttle-hmac-key"  = "api"
@@ -20,11 +21,13 @@ locals {
     var.enable_migrate_job ? { migrate = google_service_account.migrate[0].member } : {},
     var.enable_api ? { api = google_service_account.api[0].member } : {},
     var.enable_admin_api ? { admin_api = google_service_account.admin_api[0].member } : {},
+    var.enable_consent_job ? { consent = google_service_account.consent[0].member } : {},
   )
   enabled_secret_readers = concat(
     var.enable_migrate_job ? ["migrate"] : [],
     var.enable_api ? ["api"] : [],
     var.enable_admin_api ? ["admin_api"] : [],
+    var.enable_consent_job ? ["consent"] : [],
   )
 
   # 교체 시점을 배포로 통제하도록 버전을 고정한다.

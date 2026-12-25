@@ -192,6 +192,36 @@ variable "legal_bucket_name" {
   }
 }
 
+variable "enable_consent_job" {
+  description = "동의 문서 등록 Cloud Run Job 생성 여부. 비밀값 등록과 마이그레이션 뒤에 켠다."
+  type        = bool
+  default     = false
+  validation {
+    condition     = !var.enable_consent_job || (var.enable_database && var.enable_legal_bucket)
+    error_message = "동의 문서 등록 Job을 활성화하려면 enable_database와 enable_legal_bucket이 필요합니다."
+  }
+}
+
+variable "consent_image" {
+  description = "jobs/consent/Dockerfile로 빌드한 이미지 URI"
+  type        = string
+  default     = ""
+  validation {
+    condition     = !var.enable_consent_job || trimspace(var.consent_image) != ""
+    error_message = "동의 문서 등록 Job을 활성화하려면 consent_image를 지정하세요."
+  }
+}
+
+variable "consent_job_operators" {
+  description = "동의 문서 등록 Job을 실행할 운영자. user:, group:, serviceAccount: 형식으로 지정한다."
+  type        = set(string)
+  default     = []
+  validation {
+    condition     = alltrue([for member in var.consent_job_operators : can(regex("^(user|group|serviceAccount):[^@\\s]+@[^@\\s]+$", member))])
+    error_message = "운영자는 user:, group:, serviceAccount:로 시작하는 이메일이어야 합니다."
+  }
+}
+
 variable "upload_cors_origins" {
   description = "uploads 버킷에 서명 URL로 직접 업로드할 수 있는 웹 출처"
   type        = list(string)
