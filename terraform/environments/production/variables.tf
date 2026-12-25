@@ -162,6 +162,16 @@ variable "media_bucket_name" {
   }
 }
 
+variable "upload_cors_origins" {
+  description = "uploads 버킷에 서명 URL로 직접 업로드할 수 있는 웹 출처"
+  type        = list(string)
+  default     = ["https://plasurf.com", "https://admin.plasurf.com"]
+  validation {
+    condition     = length(var.upload_cors_origins) > 0 && alltrue([for origin in var.upload_cors_origins : can(regex("^https://[^/*]+$", origin))])
+    error_message = "출처는 경로와 와일드카드가 없는 https 주소여야 합니다."
+  }
+}
+
 variable "media_push_path" {
   description = "media-processor의 Pub/Sub 푸시 엔드포인트"
   type        = string

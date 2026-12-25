@@ -23,6 +23,24 @@ resource "google_storage_bucket" "uploads" {
   soft_delete_policy {
     retention_duration_seconds = 0
   }
+
+  # 삭제 작업에서 빠진 원본을 정리하는 안전망.
+  lifecycle_rule {
+    condition {
+      age = 2
+    }
+    action {
+      type = "Delete"
+    }
+  }
+
+  # 회원·관리자 웹이 서명 URL로 원본을 직접 올린다.
+  cors {
+    origin          = var.upload_cors_origins
+    method          = ["PUT"]
+    response_header = ["Content-Type", "x-goog-content-length-range"]
+    max_age_seconds = 600
+  }
   depends_on = [google_project_service.api]
 }
 
@@ -46,10 +64,11 @@ resource "google_storage_bucket_iam_member" "media_read_uploads" {
   member = "serviceAccount:${google_service_account.media_runtime[0].email}"
 }
 
+# 재시도할 때 같은 키에 다시 저장하려면 생성과 함께 삭제 권한이 필요하다.
 resource "google_storage_bucket_iam_member" "media_write_output" {
   count  = var.enable_media_processor ? 1 : 0
   bucket = google_storage_bucket.media[0].name
-  role   = "roles/storage.objectCreator"
+  role   = "roles/storage.objectUser"
   member = "serviceAccount:${google_service_account.media_runtime[0].email}"
 }
 
@@ -63,12 +82,23 @@ resource "google_cloud_run_v2_service" "media" {
 
   template {
     service_account = google_service_account.media_runtime[0].email
+
+    # 큰 이미지를 한 번에 하나씩 처리한다. 제한 시간은 처리 상한 60초와 확인 기한 90초 사이에 둔다.
+    max_instance_request_concurrency = 1
+    timeout                          = "75s"
+
     scaling {
       min_instance_count = 0
       max_instance_count = 2
     }
     containers {
       image = var.media_processor_image
+      resources {
+        limits = {
+          cpu    = "1"
+          memory = "2Gi"
+        }
+      }
     }
     vpc_access {
       network_interfaces {
@@ -112,10 +142,12 @@ resource "google_pubsub_topic" "media_uploads" {
 }
 
 resource "google_pubsub_subscription" "media_push" {
-  count                = var.enable_media_processor ? 1 : 0
-  name                 = "media-processor-push"
-  topic                = google_pubsub_topic.media_uploads[0].id
-  ack_deadline_seconds = 60
+  count = var.enable_media_processor ? 1 : 0
+  name  = "media-processor-push"
+  topic = google_pubsub_topic.media_uploads[0].id
+
+  # 처리 1회 최대 60초에 응답 여유를 더해 처리 중 재전송을 막는다.
+  ack_deadline_seconds = 90
 
   # 한동안 메시지가 없어도 구독이 자동 삭제되지 않게 한다.
   expiration_policy {
