@@ -58,6 +58,9 @@ BEGIN
 
         -- 조치에 연결할 신고를 FOR SHARE로 잠그려면 한 컬럼 이상의 UPDATE 권한이 필요하다. 신고 내용은 바꿀 수 없다.
         GRANT UPDATE (id) ON reports TO plasurf_admin;
+
+        -- 제한할 대상도 FOR SHARE로 잠가 회원의 삭제와 차례로 처리한다. id 외의 회원 자료는 바꿀 수 없다.
+        GRANT UPDATE (id) ON posts, profiles, profile_places TO plasurf_admin;
     END IF;
 
     -- V13보다 앞선 버전까지만 적용하면 행 수준 보안이 없으므로 권한을 주지 않는다.
