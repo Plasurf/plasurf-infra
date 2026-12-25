@@ -9,6 +9,7 @@ terraform/
 migrations/                PostgreSQL 스키마 변경 이력
 local/                     로컬 Compose와 환경 변수 예시
 jobs/
+  consent/                  동의 문서 등록 CLI
   worker/                   공통 워커 이미지와 작업별 실행 코드
   shared/                   여러 Job에서 공유하는 코드
 ```
