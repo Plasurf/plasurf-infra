@@ -1,6 +1,6 @@
 # Plasurf 전체 ERD
 
-기준: [관계형 데이터 모델](../../../plasurf-docs/design/data-model.md) (2026-12-05, 44개 테이블). 원본의 관계와 테이블 정의를 바탕으로 작성한 구현 전 목표 모델이다. 전체 관계도 아래에 44개 테이블의 컬럼과 제약을 함께 정리한다.
+기준: [관계형 데이터 모델](../../../plasurf-docs/design/data-model.md)의 2026-12-05 초기 모델에 재설정 요청 집계를 반영했다. 전체 관계도 아래에 45개 테이블의 컬럼과 제약을 정리한다.
 
 > Mermaid의 실선과 점선은 식별 관계를 나타내며 FK 유무를 뜻하지 않는다. 관계 설명에 논리 대상이라고 표시된 연결은 일반 FK가 아니다. 원본 관계도에서 생략한 FK나 복합 제약도 있으므로 이 그림만으로 마이그레이션을 작성하지 않는다.
 
@@ -203,6 +203,14 @@ erDiagram
         integer penalty_level
         timestamptz blocked_until
         timestamptz last_failed_at
+        timestamptz expires_at
+    }
+    password_reset_requests {
+        uuid id PK
+        text realm
+        text scope_type
+        bytea scope_key
+        timestamptz requested_at
         timestamptz expires_at
     }
     places {
@@ -534,6 +542,14 @@ erDiagram
         bytea scope_key PK
         timestamptz blocked_until
     }
+    password_reset_requests {
+        uuid id PK
+        text realm
+        text scope_type
+        bytea scope_key
+        timestamptz requested_at
+        timestamptz expires_at
+    }
 ```
 
 ### `accounts`
@@ -787,6 +803,22 @@ erDiagram
 
 - 계정과 FK로 연결하지 않는다. `expires_at`이 지난 행을 만료 작업에서 정리한다. 원문 이메일과 IP 대신 Secret Manager의 키로 만든 HMAC을 보관한다.
 - 실패는 `INSERT ... ON CONFLICT DO UPDATE`로 원자적으로 누적한다. 실제 검사와 초기화 대상은 [로그인 실패 제한](../../../plasurf-docs/design/authentication.md#로그인-실패-제한)을, DB 계정별 행 권한은 [PostgreSQL 접근과 권한](../../../plasurf-docs/design/../infrastructure/postgresql.md#접근과-권한)을 따른다.
+
+### `password_reset_requests`
+
+회원과 관리자의 비밀번호 설정·재설정 요청을 인증 영역과 접속 출처·대상 이메일별로 집계한다. 계정 FK 없이 각 범위에서 허용한 요청마다 한 행을 기록한다.
+
+| 컬럼 | 타입 | 필수 | 설명 |
+|---|---|---|---|
+| `id` | `uuid` | 필수 | PK |
+| `realm` | `text` | 필수 | `MEMBER`, `ADMIN` |
+| `scope_type` | `text` | 필수 | `SOURCE`, `EMAIL` |
+| `scope_key` | `bytea` | 필수 | 정규화한 IP 또는 이메일의 HMAC |
+| `requested_at` | `timestamptz` | 필수 | 집계 기준 요청 시각 |
+| `expires_at` | `timestamptz` | 필수 | 요청 시각에서 60분 뒤 |
+
+- 집계에는 `(realm, scope_type, scope_key, requested_at)`, 만료 정리에는 `(expires_at)` 인덱스를 사용한다.
+- 행 수준 보안으로 회원·관리자 API는 자기 영역만 조회·삽입할 수 있다. worker는 두 영역에서 만료된 행만 조회·삭제할 수 있다. [서비스 역할](README.md#재설정-집계-권한)
 
 ## 2. 공용 장소·카테고리·레이블
 
