@@ -33,7 +33,7 @@
 비밀값 버전이 없으면 Job과 서비스를 만들 수 없으므로 나눠 적용한다.
 
 1. `enable_database = true`로 Cloud SQL과 비밀값 항목을 만든다.
-2. 비밀값마다 첫 버전을 등록한다. `db-password-*`에는 영문과 숫자로 만든 서로 다른 값, 서명 키와 HMAC 키에는 서로 다른 32바이트 이상 무작위 값을 사용한다. 소셜 로그인 비밀은 해당 클라이언트 ID를 입력할 때만 필요하다. `member-resend-api-key`와 `admin-resend-api-key`는 아직 서비스에 연결하지 않는다.
+2. 비밀값마다 첫 버전을 등록한다. `db-password-*`에는 영문과 숫자로 만든 서로 다른 값, 서명 키와 HMAC 키에는 서로 다른 32바이트 이상 무작위 값을 사용한다. 소셜 로그인 비밀은 해당 클라이언트 ID를 입력할 때만 필요하다. `admin-resend-api-key`는 [관리자 메일 발송](#관리자-메일-발송)을 켜기 전에 등록하고, `member-resend-api-key`는 아직 서비스에 연결하지 않는다.
 3. DB의 `postgres` 계정으로 접속해 역할을 만든다. 비밀번호는 2번에서 등록한 값과 같아야 한다. Cloud SQL API나 콘솔에서 만든 사용자는 `cloudsqlsuperuser` 권한을 받으므로 SQL로 만든다.
 
    ```sql
@@ -55,6 +55,19 @@
 DB 역할을 마이그레이션 뒤에 만들었다면 migrate Job을 다시 실행해야 테이블 권한이 부여된다.
 
 비밀값을 교체할 때는 새 버전을 등록하고 `secret_versions`의 번호를 바꿔 배포한다. DB 비밀번호는 DB 역할의 비밀번호도 함께 바꾼다.
+
+## 관리자 메일 발송
+
+1. Resend에서 발신 도메인을 인증하고 열람·클릭 추적을 끈다.
+2. 발송 도메인으로 제한한 발송 전용 키를 만들어 `plasurf-admin-resend-api-key`에 등록한다. 키가 비어 있거나 공백·줄바꿈이 섞이면 관리자 API가 시작하지 않으므로, 아래처럼 줄바꿈 없이 등록한다. 키는 화면에 표시되지 않는다.
+
+   ```sh
+   read -rs KEY && printf '%s' "$KEY" | gcloud secrets versions add plasurf-admin-resend-api-key --data-file=-; unset KEY
+   ```
+
+3. 메일 링크의 `#token=`을 읽는 관리자 웹을 배포한다.
+4. Resend 발송기가 포함된 관리자 API 이미지(plasurf-admin-api#89 이후)를 `admin_api_image`에 지정하고 `enable_admin_email = true`로 적용한다. 이전 이미지는 이 설정으로 시작하지 않는다.
+5. 관리자 초대 메일을 한 통 보내 접수와 도착을 확인한다.
 
 ## 동의 문서 등록
 
@@ -86,8 +99,8 @@ DB 역할을 마이그레이션 뒤에 만들었다면 migrate Job을 다시 실
 - 관리자 API는 비밀번호 재설정 메일을 응답 뒤에 보내므로 CPU를 항상 할당한다. 인스턴스가 떠 있는 동안 요청이 없어도 비용이 나온다. 최소 인스턴스는 0대지만 가동 확인이나 봇이 계속 호출하면 꺼지지 않으므로, 도메인을 공개한 뒤 인스턴스 수를 확인한다.
 - Cloud SQL은 기본 비활성화다. DB 역할은 위 순서의 SQL로 직접 만든다. 최대 연결 50개 중 회원 API가 인스턴스당 6개로 최대 18개, 관리자 API가 인스턴스당 4개로 최대 8개를 사용한다. SQL 마이그레이션은 로컬 PostgreSQL 18.7에서 V18까지 적용을 확인했으며 Cloud SQL에서는 검증 전이다.
 - media-processor는 기본 비활성화다. 내부 ingress, 인증 필수, 전용 Pub/Sub 푸시 계정, Storage 알림, 원본 2일 삭제 규칙과 업로드 CORS는 정의했다. 인스턴스는 1 vCPU·2GiB로 한 번에 한 건을 처리하고 요청은 75초로 제한한다. CORS는 `PUT`과 `Content-Type`·`x-goog-content-length-range` 헤더만 허용하므로 API가 발급하는 업로드 메서드·헤더와 맞춰야 한다. DB 인증·연결 환경 변수와 Secret Manager, 나머지 버킷의 접근, 재시도 간격·데드레터·알림은 애플리케이션 계약 및 운영 정책 확정 후 추가한다. 코드가 준비되기 전 켜면 실제 처리되지 않는 이벤트가 쌓일 수 있다.
-- 회원·관리자 API는 아직 메일을 보낼 수 없다. 가입 인증과 관리자 초대·비밀번호 재설정도 완료할 수 없다. 앱에 Resend 발송기가 추가되면 키와 발송 설정을 연결한다.
-- 최초 `OWNER` 발급 Job, 미디어 처리 외 워커, evidence·audit 버킷, Resend 연결과 CI/CD는 아직 구현하지 않았다.
+- 회원 API는 아직 메일을 보낼 수 없어 이메일 가입 인증을 완료할 수 없다. 앱에 Resend 발송기가 추가되면 키와 발송 설정을 연결한다. 관리자 API의 메일 발송은 `enable_admin_email`로 켠다. 꺼져 있으면 초대·비밀번호 재설정 메일은 늘 실패로 기록된다.
+- 최초 `OWNER` 발급 Job, 미디어 처리 외 워커, evidence·audit 버킷, 회원 API의 Resend 연결과 CI/CD는 아직 구현하지 않았다.
 - 서브넷은 자동 격리 경계가 아니다. API와 워커를 추가할 때 서비스 계정·DB 계정·네트워크 송신 정책을 함께 설정한다.
 
 ## 가비아에서 Cloud DNS로 이전

@@ -322,6 +322,16 @@ variable "enable_admin_api" {
   }
 }
 
+variable "enable_admin_email" {
+  description = "관리자 API의 Resend 메일 발송 여부. 발신 도메인 인증과 admin-resend-api-key 등록 뒤에 켠다."
+  type        = bool
+  default     = false
+  validation {
+    condition     = !var.enable_admin_email || var.enable_admin_api
+    error_message = "관리자 메일 발송을 활성화하려면 enable_admin_api가 필요합니다."
+  }
+}
+
 variable "admin_api_image" {
   description = "관리자 API 컨테이너 이미지 URI"
   type        = string

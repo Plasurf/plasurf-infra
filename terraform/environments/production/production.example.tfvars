@@ -14,6 +14,7 @@ enable_api                 = false
 enable_api_load_balancer   = false
 enable_api_dns_record      = false
 enable_admin_api           = false
+enable_admin_email         = false
 enable_admin_load_balancer = false
 enable_admin_dns_record    = false
 enable_legal_bucket        = false

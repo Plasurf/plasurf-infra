@@ -1,20 +1,24 @@
 # 관리자 API. 관리자 웹과 같은 도메인의 /api 아래에서 제공한다.
 locals {
-  admin_api_env = {
+  admin_api_env = merge({
     DB_R2DBC_URL     = local.database_r2dbc_url
     DB_USERNAME      = "plasurf_admin"
     DB_POOL_MAX_SIZE = "4" # 최대 2대 기준 8개
 
     # 요청 출처 검증과 초대·재설정 메일의 링크에 함께 쓴다.
     ADMIN_ALLOWED_ORIGIN = "https://${var.admin_domain}"
-  }
+    },
+    # 발송기를 지정하지 않으면 메일 발송은 늘 실패로 기록된다.
+    var.enable_admin_email ? { ADMIN_MAIL_SENDER = "resend" } : {},
+  )
 
-  # Resend 키는 관리자 API에 Resend 발송기가 추가되면 연결한다.
-  admin_api_secret_env = {
+  admin_api_secret_env = merge({
     DB_PASSWORD                   = "db-password-admin"
     ADMIN_LOGIN_THROTTLE_HMAC_KEY = "admin-login-throttle-hmac-key"
     ADMIN_PASSWORD_RESET_HMAC_KEY = "admin-password-reset-hmac-key"
-  }
+    },
+    var.enable_admin_email ? { ADMIN_RESEND_API_KEY = "admin-resend-api-key" } : {},
+  )
 }
 
 resource "google_service_account" "admin_api" {
