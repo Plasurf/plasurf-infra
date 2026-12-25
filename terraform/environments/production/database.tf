@@ -1,0 +1,38 @@
+resource "google_sql_database_instance" "postgres" {
+  count            = var.enable_database ? 1 : 0
+  name             = "plasurf-postgres"
+  region           = var.region
+  database_version = "POSTGRES_18"
+
+  # Terraform 및 Cloud SQL 양쪽에서 삭제 방지.
+  deletion_protection = true
+
+  settings {
+    edition                     = "ENTERPRISE"
+    tier                        = "db-g1-small"
+    availability_type           = "ZONAL"
+    disk_type                   = "PD_SSD"
+    disk_size                   = 10
+    disk_autoresize             = true
+    deletion_protection_enabled = true
+
+    ip_configuration {
+      ipv4_enabled    = false
+      private_network = google_compute_network.main.id
+    }
+
+    backup_configuration {
+      enabled                        = true
+      point_in_time_recovery_enabled = true
+      transaction_log_retention_days = 7
+    }
+  }
+
+  depends_on = [google_service_networking_connection.private_services]
+}
+
+resource "google_sql_database" "plasurf" {
+  count    = var.enable_database ? 1 : 0
+  name     = "plasurf"
+  instance = google_sql_database_instance.postgres[0].name
+}

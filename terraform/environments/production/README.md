@@ -1,3 +1,47 @@
-# 운영 환경
+# 운영 Terraform 구성
 
-운영용 Terraform 루트 구성을 추가할 위치다. 프로젝트 ID, 상태 버킷과 배포 구성이 확정되기 전까지 리소스는 생성하지 않는다.
+서울 리전의 VPC와 서브넷, Artifact Registry, 선택적인 Cloud SQL·웹·media-processor를 정의한다. 이 구성은 검토용 초안이며 GCP 리소스를 생성하거나 적용하지 않았다.
+
+## 파일
+
+- `main.tf`: 필요한 API와 컨테이너 이미지 저장소
+- `network.tf`: 단일 VPC, 회원·관리자·작업자·미디어용 서브넷 및 Cloud SQL 사설 연결
+- `database.tf`: PostgreSQL 18, Enterprise, 내부 IP, 자동 백업과 시점 복구
+- `dns.tf`: Cloud DNS 공개 영역, 기존 레코드와 선택적인 회원 웹 A 레코드
+- `web.tf`, `load_balancer.tf`: 웹 Cloud Run 서비스와 회원 웹용 HTTPS 로드밸런서
+- `media.tf`: 내부 Cloud Run 서비스, Storage 알림과 인증된 Pub/Sub 푸시
+- `variables.tf`, `outputs.tf`: 운영 입력과 주요 결과
+
+## 실행 전 준비
+
+1. 별도 GCS 버킷에 원격 상태를 저장한다. 버킷은 Terraform 설정을 실행하기 전에 별도로 준비하며 버전 관리와 접근 제한을 설정한다.
+2. `production.example.tfvars`를 참고해 로컬 `production.tfvars`를 만들고 프로젝트 ID와 필요한 이미지 등을 지정한다. 실제 tfvars, 비밀값, 상태와 plan 파일을 커밋하지 않는다.
+3. 이미 존재하는 API와 리소스는 신규 생성 전에 상태로 가져와야 하는지 확인한다. CIDR은 제안값이므로 다른 네트워크와 중복되지 않는지 확인한다.
+4. `terraform init -backend-config="bucket=STATE_BUCKET" -backend-config="prefix=plasurf/production"`을 실행한다. 버킷명은 환경에 맞게 바꾼다.
+5. `terraform validate`, `terraform plan -var-file=production.tfvars` 결과를 검토한 후에만 별도로 적용한다. 이미지에 따라 플랜은 실제 배포 성공을 보장하지 않는다.
+
+변경 전에는 항상 계획의 삭제·교체를 확인한다. 활성화한 옵션을 다시 `false`로 바꾸는 것은 해당 리소스의 삭제를 계획할 수 있다. Cloud SQL과 Cloud Run은 삭제 방지 설정을 사용한다. 원격 상태에는 비밀값이 포함될 수도 있으므로 접근을 제한한다.
+
+## 현재 범위와 미완료 사항
+
+- 모든 선택적 서비스는 기본적으로 꺼져 있다. 기본 구성은 API 활성화, VPC·서브넷, Artifact Registry를 포함하며 적용 시 리소스가 생긴다.
+- 이미지 저장소 `plasurf-images`는 이 구성에서만 관리한다. CI의 이미지 쓰기 권한과 오래된 이미지 정리 정책은 아직 정의하지 않았다. 배포에는 검증된 이미지 digest를 사용한다.
+- 웹 이미지는 입력값이며 실제 빌드·레지스트리 업로드는 별도다. 회원 웹 로드밸런서는 별도 플래그로 켠다. DNS A 레코드를 출력 IP로 설정해야 관리형 인증서가 발급된다. 현재 URL map은 회원 웹만 연결한다.
+- 관리자 웹은 현재 mock 인증이므로 서비스 생성 시에도 공개 호출 권한이나 로드밸런서 경로를 설정하지 않는다. 관리자 접근 보호·도메인·인증을 결정하고 추가해야 사용할 수 있다.
+- Cloud SQL은 기본 비활성화다. DB 사용자와 비밀값, 실제 마이그레이션 실행 경로는 미구현이다. 현재 SQL 마이그레이션도 PostgreSQL 18에서 적용 검증 전이다.
+- media-processor는 기본 비활성화다. 내부 ingress, 인증 필수, 전용 Pub/Sub 푸시 계정 및 Storage 알림은 정의했다. DB 인증·연결 환경 변수와 Secret Manager, 나머지 버킷의 접근, 재시도·데드레터·알림, 업로드 객체 정리 정책은 애플리케이션 계약 및 운영 정책 확정 후 추가한다. 코드가 준비되기 전 켜면 실제 처리되지 않는 이벤트가 쌓일 수 있다.
+- 회원·관리자 API, 미디어 처리 외 워커, 마이그레이션 실행 수단, 관리자 라우팅, 객체 저장소 전체 구성, AWS SES와 CI/CD는 아직 구현하지 않았다.
+- 서브넷은 자동 격리 경계가 아니다. API와 워커를 추가할 때 서비스 계정·DB 계정·네트워크 송신 정책을 함께 설정한다.
+
+## 가비아에서 Cloud DNS로 이전
+
+Cloud DNS는 기본적으로 비활성화되어 있다. 영역을 생성해도 가비아의 네임서버는 자동으로 바뀌지 않는다. Terraform 적용 전 생성할 리소스와 비용을 검토한다.
+
+1. 기존 DNS 제공업체에서 A, AAAA, CNAME, MX, TXT(SPF·DKIM·DMARC 포함), CAA 및 기타 사용 중인 레코드 전체를 확인한다. `dns_existing_records`에 확인한 레코드를 입력한다. Cloud DNS가 관리하는 영역 루트 NS·SOA는 입력하지 않는다.
+2. DNSSEC과 가비아 부가서비스 사용 여부를 확인한다. DNSSEC이 활성화되어 있다면 DS 레코드와 DNSSEC 이전 절차를 별도로 계획하기 전에는 네임서버를 변경하지 않는다.
+3. `enable_cloud_dns = true`로 영역과 기존 레코드를 먼저 생성하고 `terraform output dns_name_servers`로 네임서버를 확인한다. 회원 웹을 아직 이전하지 않는다면 `enable_web_dns_record`는 `false`로 두고 기존 웹 A 레코드도 그대로 입력한다.
+4. 새 네임서버 각각에 `dig @NAME_SERVER plasurf.com. A`, `dig @NAME_SERVER plasurf.com. MX`, `dig @NAME_SERVER _dmarc.plasurf.com. TXT` 등으로 실제 사용하는 모든 레코드를 질의해 기존 응답과 비교한다. 예시는 실제 레코드에 맞게 바꾼다.
+5. 가비아에서 **My가비아 → 서비스 관리 → 도메인 통합 관리툴 → 도메인 선택 → 네임서버**로 이동해 Cloud DNS가 출력한 네임서버를 모두 등록하고 소유자 인증 후 적용한다. 기존 DNS는 전파와 검증이 끝날 때까지 유지한다.
+6. `dig NS plasurf.com +short` 등으로 위임 전환을 확인하고, 기존 웹·메일·도메인 인증 등 실제 서비스도 확인한다. DNS 전파는 시간이 걸릴 수 있다.
+
+로드밸런서로 웹을 전환할 때는 별도 작업으로 계획한다. `enable_web_dns_record = true`를 지정하고 같은 이름·타입의 기존 A 레코드는 목록에서 제거한다. 이미 Terraform이 기존 A 레코드를 관리 중이었다면 서로 다른 리소스 주소 사이의 삭제·생성이 계획될 수 있으므로, 적용 전 상태 이전 등을 검토해 단절이나 충돌을 방지한다. 기존 AAAA나 CNAME, 트래픽 전환과 인증서 검증에 미치는 영향도 확인한다. 관리자·API 레코드는 아직 자동 생성하지 않는다. 예시 tfvars의 DNS 값은 실제 운영값이 아니다.

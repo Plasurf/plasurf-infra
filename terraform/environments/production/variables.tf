@@ -1,0 +1,173 @@
+variable "project_id" {
+  description = "운영 GCP 프로젝트 ID"
+  type        = string
+}
+
+variable "region" {
+  description = "운영 리전"
+  type        = string
+  default     = "asia-northeast3"
+}
+
+variable "enable_database" {
+  description = "Cloud SQL과 사설 서비스 연결 생성 여부"
+  type        = bool
+  default     = false
+}
+
+variable "enable_web" {
+  description = "회원 웹 Cloud Run 서비스 생성 여부"
+  type        = bool
+  default     = false
+}
+
+variable "enable_admin_web" {
+  description = "관리자 웹 Cloud Run 서비스 생성 여부. 기본적으로 호출 권한은 부여하지 않는다."
+  type        = bool
+  default     = false
+}
+
+variable "enable_web_load_balancer" {
+  description = "회원 웹 HTTPS 로드밸런서 생성 여부"
+  type        = bool
+  default     = false
+  validation {
+    condition     = !var.enable_web_load_balancer || var.enable_web
+    error_message = "회원 웹 로드밸런서는 enable_web이 필요합니다."
+  }
+}
+
+variable "web_domain" {
+  description = "회원 웹 도메인"
+  type        = string
+  default     = "plasurf.com"
+}
+
+variable "enable_cloud_dns" {
+  description = "Cloud DNS 공개 영역 생성 여부. 가비아의 네임서버는 별도로 변경한다."
+  type        = bool
+  default     = false
+}
+
+variable "dns_zone_domain" {
+  description = "Cloud DNS에서 관리할 공개 영역의 DNS 이름. 끝에 점을 포함한다."
+  type        = string
+  default     = "plasurf.com."
+  validation {
+    condition     = endswith(var.dns_zone_domain, ".") && length(var.dns_zone_domain) > 1
+    error_message = "dns_zone_domain은 끝에 점이 있는 도메인 이름이어야 합니다."
+  }
+}
+
+variable "enable_web_dns_record" {
+  description = "Cloud DNS의 회원 웹 A 레코드를 로드밸런서 IP로 연결한다. DNS 이전과 별도로 켠다."
+  type        = bool
+  default     = false
+  validation {
+    condition     = !var.enable_web_dns_record || (var.enable_cloud_dns && var.enable_web_load_balancer && ("${var.web_domain}." == var.dns_zone_domain || endswith("${var.web_domain}.", ".${var.dns_zone_domain}")))
+    error_message = "회원 웹 DNS 연결에는 Cloud DNS, 회원 웹 로드밸런서, 영역 안에 속한 웹 도메인이 필요합니다."
+  }
+}
+
+variable "dns_existing_records" {
+  description = "이전할 기존 DNS 레코드 집합. 키는 Terraform 관리용 이름이며 name은 끝에 점을 포함한 전체 도메인이다."
+  type = map(object({
+    name    = string
+    type    = string
+    ttl     = number
+    rrdatas = list(string)
+  }))
+  default = {}
+  validation {
+    condition = alltrue([
+      for record in values(var.dns_existing_records) :
+      endswith(record.name, ".") && (record.name == var.dns_zone_domain || endswith(record.name, ".${var.dns_zone_domain}")) && record.type == upper(record.type) && record.type != "SOA" && !(record.name == var.dns_zone_domain && record.type == "NS") && record.ttl > 0 && length(record.rrdatas) > 0
+    ])
+    error_message = "레코드는 영역에 속한 FQDN, 양수 TTL, 비어 있지 않은 값을 사용해야 하며 영역 루트 NS와 SOA는 Cloud DNS가 관리합니다."
+  }
+  validation {
+    condition     = length(distinct([for record in values(var.dns_existing_records) : "${lower(record.name)}|${upper(record.type)}"])) == length(var.dns_existing_records)
+    error_message = "같은 이름과 타입의 레코드는 하나의 레코드 집합으로 정의해야 합니다."
+  }
+  validation {
+    condition = !var.enable_web_dns_record || alltrue([
+      for record in values(var.dns_existing_records) :
+      !(record.name == "${var.web_domain}." && record.type == "A")
+    ])
+    error_message = "회원 웹 A 레코드를 자동 생성할 때 기존 레코드 목록에 같은 A 레코드를 넣을 수 없습니다."
+  }
+  validation {
+    condition     = var.enable_cloud_dns || length(var.dns_existing_records) == 0
+    error_message = "기존 DNS 레코드를 지정하려면 Cloud DNS 영역을 활성화해야 합니다."
+  }
+}
+
+variable "web_image" {
+  description = "회원 웹 컨테이너 이미지 URI"
+  type        = string
+  default     = ""
+  validation {
+    condition     = !var.enable_web || trimspace(var.web_image) != ""
+    error_message = "회원 웹을 활성화하려면 web_image를 지정하세요."
+  }
+}
+
+variable "admin_web_image" {
+  description = "관리자 웹 컨테이너 이미지 URI"
+  type        = string
+  default     = ""
+  validation {
+    condition     = !var.enable_admin_web || trimspace(var.admin_web_image) != ""
+    error_message = "관리자 웹을 활성화하려면 admin_web_image를 지정하세요."
+  }
+}
+
+variable "enable_media_processor" {
+  description = "media-processor와 Pub/Sub 푸시 연결 생성 여부"
+  type        = bool
+  default     = false
+  validation {
+    condition     = !var.enable_media_processor || var.enable_database
+    error_message = "media-processor를 활성화하려면 enable_database가 필요합니다."
+  }
+}
+
+variable "media_processor_image" {
+  description = "media-processor 컨테이너 이미지 URI"
+  type        = string
+  default     = ""
+  validation {
+    condition     = !var.enable_media_processor || trimspace(var.media_processor_image) != ""
+    error_message = "media-processor 이미지가 필요합니다."
+  }
+}
+
+variable "uploads_bucket_name" {
+  description = "미디어 원본 업로드 버킷 이름. 전역 고유 이름이어야 한다."
+  type        = string
+  default     = ""
+  validation {
+    condition     = !var.enable_media_processor || trimspace(var.uploads_bucket_name) != ""
+    error_message = "media-processor 활성화 시 uploads_bucket_name이 필요합니다."
+  }
+}
+
+variable "media_bucket_name" {
+  description = "변환된 미디어 버킷 이름. 전역 고유 이름이어야 한다."
+  type        = string
+  default     = ""
+  validation {
+    condition     = !var.enable_media_processor || (trimspace(var.media_bucket_name) != "" && var.media_bucket_name != var.uploads_bucket_name)
+    error_message = "서로 다른 media 및 uploads 버킷 이름이 필요합니다."
+  }
+}
+
+variable "media_push_path" {
+  description = "media-processor의 Pub/Sub 푸시 엔드포인트"
+  type        = string
+  default     = "/events/storage"
+  validation {
+    condition     = startswith(var.media_push_path, "/") && !strcontains(var.media_push_path, "?") && !strcontains(var.media_push_path, "#")
+    error_message = "푸시 경로는 /로 시작하고 쿼리나 프래그먼트가 없어야 합니다."
+  }
+}

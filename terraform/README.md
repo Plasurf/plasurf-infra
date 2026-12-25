@@ -1,5 +1,51 @@
 # Terraform
 
-`environments/production`에 운영 환경의 루트 구성을 둔다. 재사용할 리소스가 생기면 `modules/`에 구현한다. 구체적인 리소스와 provider 버전, 원격 백엔드는 GCP 프로젝트와 상태 버킷을 정한 후 추가한다.
+첫 출시는 운영 환경만 구성하며, 컨테이너 이미지 저장소를 포함한 리소스는 [environments/production](environments/production/README.md)에 정의되어 있다. [개발 환경](environments/development/README.md)은 첫 출시 이후 필요할 때 별도 프로젝트와 상태로 추가한다. 현재 구성은 **검토용 초안**이며 실제 GCP 리소스의 배포 상태를 나타내지 않는다. 기본 리전은 서울(`asia-northeast3`)이고, 운영의 선택적 서비스는 모두 기본적으로 비활성화되어 있다.
 
-시크릿 값은 Terraform 입력값이나 데이터 소스로 가져오지 않는다. Secret Manager의 시크릿과 IAM, Cloud Run의 시크릿 참조만 정의하고 값은 별도로 등록한다. 환경 변수로 주입하는 경우 명시적인 시크릿 버전을 사용한다.
+## 인프라 구성
+
+다음은 운영 구성에서 선택적 리소스를 모두 활성화했을 때의 모습이다. 점선은 별도 활성화가 필요한 리소스를 나타낸다.
+
+```mermaid
+flowchart LR
+  user[사용자] --> dns[외부 DNS]
+  dns -.-> lb[외부 HTTPS 로드밸런서\n고정 IP · 관리형 인증서]
+  lb -.-> web[회원 웹\nCloud Run]
+  admin[관리자 웹\nCloud Run]
+
+  subgraph gcp[Google Cloud · 서울 리전]
+    lb
+    web
+    admin
+    registry[Artifact Registry\n컨테이너 이미지]
+    subgraph vpc[plasurf-vpc]
+      subnets[서브넷\nmember · admin · worker · media]
+      psa[Private Services Access]
+    end
+    psa -.-> db[Cloud SQL\nPostgreSQL 18 · 사설 IP]
+    uploads[원본 업로드 버킷] -. OBJECT_FINALIZE .-> topic[Pub/Sub 토픽 · 푸시 구독]
+    topic -. 인증된 푸시 .-> processor[media-processor\nCloud Run]
+    processor -. 원본 읽기 .-> uploads
+    processor -. 결과 쓰기 .-> media[변환 미디어 버킷]
+    processor -. Direct VPC egress .-> subnets
+  end
+```
+
+| 구분 | Terraform에 정의된 내용 | 기본 상태 |
+| --- | --- | --- |
+| 공통 | 필요한 GCP API, Docker용 Artifact Registry, VPC와 4개 서브넷 | 생성 대상 |
+| 회원 웹 | Cloud Run 서비스와 전용 서비스 계정 | 비활성화 |
+| 회원 웹 로드밸런서 | 외부 HTTPS 로드밸런서, 고정 IP, 관리형 인증서, HTTP→HTTPS 리디렉션. 회원 웹 활성화 필요 | 비활성화 |
+| 관리자 웹 | Cloud Run 서비스와 전용 서비스 계정. 공개 호출 권한과 라우팅은 미설정 | 비활성화 |
+| 데이터베이스 | Private Services Access와 Cloud SQL for PostgreSQL 18. 사설 IP, 자동 백업 및 시점 복구 | 비활성화 |
+| 미디어 처리 | 업로드·결과 버킷, Storage 알림, Pub/Sub 인증 푸시, 내부 Cloud Run 서비스. 데이터베이스 활성화 필요 | 비활성화 |
+
+회원 웹 도메인의 DNS는 Terraform 외부에서 설정한다. 관리자 웹은 접근 보호와 라우팅이 정해지기 전까지 사용할 수 없다. 미디어 처리기의 DB 연결·인증은 아직 구현되지 않았으며, 서브넷 자체가 서비스 간 격리를 보장하지 않는다. 회원·관리자 API, 그 외 워커, 마이그레이션 실행 수단 및 CI/CD 등도 아직 이 구성에 포함되지 않는다.
+
+## 디렉터리와 운영
+
+- `environments/production/`: 운영 환경의 리소스, 입력값 및 출력값. 적용 전 준비와 미완료 사항은 [운영 Terraform 안내](environments/production/README.md)를 따른다.
+- `environments/development/`: 첫 출시 이후 추가할 개발 환경을 위한 자리. 현재 리소스 정의는 없다.
+- `modules/`: 재사용 모듈을 위한 디렉터리. 필요해지면 모듈을 추가한다.
+
+Terraform 상태는 사전에 별도로 준비한 접근 제한 GCS 버킷에 저장한다. 시크릿 값은 Terraform 입력값이나 데이터 소스로 가져오지 않으며 별도로 등록한다. 실제 tfvars, 비밀값, 상태와 plan 파일은 커밋하지 않는다.
