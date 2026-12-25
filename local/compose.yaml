@@ -87,6 +87,7 @@ services:
       # 필수 값(:?)으로 두면 키가 없는 .env에서는 db·member를 포함한 모든 Compose 명령이 멈춘다.
       # 비워 두면 admin-api만 시작하지 않고 "32바이트 이상" 오류를 남긴다.
       ADMIN_LOGIN_THROTTLE_HMAC_KEY: ${ADMIN_LOGIN_THROTTLE_HMAC_KEY:-}
+      ADMIN_PASSWORD_RESET_HMAC_KEY: ${ADMIN_PASSWORD_RESET_HMAC_KEY:-}
       ADMIN_ALLOWED_ORIGIN: http://127.0.0.1:5173
       ADMIN_MAIL_SENDER: smtp
       ADMIN_SMTP_HOST: mailpit
