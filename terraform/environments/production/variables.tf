@@ -97,6 +97,13 @@ variable "dns_existing_records" {
     error_message = "회원 웹 A 레코드를 자동 생성할 때 기존 레코드 목록에 같은 A 레코드를 넣을 수 없습니다."
   }
   validation {
+    condition = !var.enable_api_dns_record || alltrue([
+      for record in values(var.dns_existing_records) :
+      !(record.name == "${var.api_domain}." && contains(["A", "CNAME"], record.type))
+    ])
+    error_message = "회원 API A 레코드를 자동 생성할 때 기존 레코드 목록에 같은 이름의 A 또는 CNAME 레코드를 넣을 수 없습니다."
+  }
+  validation {
     condition     = var.enable_cloud_dns || length(var.dns_existing_records) == 0
     error_message = "기존 DNS 레코드를 지정하려면 Cloud DNS 영역을 활성화해야 합니다."
   }
@@ -179,5 +186,97 @@ variable "media_push_path" {
   validation {
     condition     = startswith(var.media_push_path, "/") && !strcontains(var.media_push_path, "?") && !strcontains(var.media_push_path, "#")
     error_message = "푸시 경로는 /로 시작하고 쿼리나 프래그먼트가 없어야 합니다."
+  }
+}
+
+variable "enable_migrate_job" {
+  description = "마이그레이션 Cloud Run Job 생성 여부. 비밀값을 등록한 뒤 켠다."
+  type        = bool
+  default     = false
+  validation {
+    condition     = !var.enable_migrate_job || var.enable_database
+    error_message = "마이그레이션 Job을 활성화하려면 enable_database가 필요합니다."
+  }
+}
+
+variable "migrate_image" {
+  description = "migrations/Dockerfile로 빌드한 이미지 URI"
+  type        = string
+  default     = ""
+  validation {
+    condition     = !var.enable_migrate_job || trimspace(var.migrate_image) != ""
+    error_message = "마이그레이션 Job을 활성화하려면 migrate_image를 지정하세요."
+  }
+}
+
+variable "enable_api" {
+  description = "회원 API Cloud Run 서비스 생성 여부. 비밀값 등록과 마이그레이션 뒤에 켠다."
+  type        = bool
+  default     = false
+  validation {
+    condition     = !var.enable_api || var.enable_database
+    error_message = "회원 API를 활성화하려면 enable_database가 필요합니다."
+  }
+}
+
+variable "api_image" {
+  description = "회원 API 컨테이너 이미지 URI"
+  type        = string
+  default     = ""
+  validation {
+    condition     = !var.enable_api || trimspace(var.api_image) != ""
+    error_message = "회원 API를 활성화하려면 api_image를 지정하세요."
+  }
+}
+
+variable "api_domain" {
+  description = "회원 API 도메인"
+  type        = string
+  default     = "api.plasurf.com"
+  validation {
+    condition     = var.api_domain != var.web_domain
+    error_message = "회원 API와 회원 웹의 도메인은 달라야 합니다."
+  }
+}
+
+variable "enable_api_load_balancer" {
+  description = "로드밸런서에 회원 API 도메인을 연결하고 익명 호출을 허용한다."
+  type        = bool
+  default     = false
+  validation {
+    condition     = !var.enable_api_load_balancer || (var.enable_api && var.enable_web_load_balancer)
+    error_message = "회원 API 연결에는 enable_api와 enable_web_load_balancer가 필요합니다."
+  }
+}
+
+variable "enable_api_dns_record" {
+  description = "Cloud DNS의 회원 API A 레코드를 로드밸런서 IP로 연결한다."
+  type        = bool
+  default     = false
+  validation {
+    condition     = !var.enable_api_dns_record || (var.enable_cloud_dns && var.enable_api_load_balancer && endswith("${var.api_domain}.", ".${var.dns_zone_domain}"))
+    error_message = "회원 API DNS 연결에는 Cloud DNS, 회원 API 로드밸런서 연결, 영역 안에 속한 API 도메인이 필요합니다."
+  }
+}
+
+variable "oauth_google_client_id" {
+  description = "구글 로그인 클라이언트 ID. 비우면 구글 로그인을 사용하지 않는다."
+  type        = string
+  default     = ""
+}
+
+variable "oauth_kakao_client_id" {
+  description = "카카오 로그인 클라이언트 ID. 비우면 카카오 로그인을 사용하지 않는다."
+  type        = string
+  default     = ""
+}
+
+variable "secret_versions" {
+  description = "비밀값별로 사용할 Secret Manager 버전 번호. 지정하지 않은 항목은 1을 사용한다. 값 자체를 넣지 않는다."
+  type        = map(string)
+  default     = {}
+  validation {
+    condition     = alltrue([for name, version in var.secret_versions : contains(keys(local.secrets), name) && can(regex("^[1-9][0-9]*$", version))])
+    error_message = "secrets.tf에 있는 이름과 숫자 버전만 지정할 수 있습니다."
   }
 }

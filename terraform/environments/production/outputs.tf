@@ -3,7 +3,7 @@ output "artifact_registry_repository" {
 }
 
 output "web_ip_address" {
-  description = "회원 도메인의 DNS A 레코드에 지정할 주소"
+  description = "회원 웹·API 도메인의 DNS A 레코드에 지정할 주소"
   value       = try(google_compute_global_address.web[0].address, null)
 }
 
@@ -22,4 +22,14 @@ output "media_processor_url" {
 output "dns_name_servers" {
   description = "Cloud DNS 영역에 할당된 네임서버. 이전 검증 후 가비아에 등록한다."
   value       = try(google_dns_managed_zone.public[0].name_servers, [])
+}
+
+output "api_url" {
+  description = "회원 API의 Cloud Run 주소. 로드밸런서와 내부 요청만 받는다."
+  value       = try(google_cloud_run_v2_service.api[0].uri, null)
+}
+
+output "secret_ids" {
+  description = "값을 직접 등록해야 하는 Secret Manager 항목"
+  value       = sort([for secret in google_secret_manager_secret.app : secret.secret_id])
 }
