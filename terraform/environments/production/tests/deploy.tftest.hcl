@@ -1,0 +1,137 @@
+# 앱별 배포 계정과 배포된 이미지 유지. production.tftest.hcl과 상태를 나누려고 파일을 분리했다.
+# 가짜 provider로 실행하므로 GCP 계정이 필요 없고 실제 리소스를 만들지 않는다.
+mock_provider "google" {
+  mock_resource "google_service_account" {
+    defaults = {
+      member = "serviceAccount:x@test-project.iam.gserviceaccount.com"
+      email  = "x@test-project.iam.gserviceaccount.com"
+      name   = "projects/test-project/serviceAccounts/x@test-project.iam.gserviceaccount.com"
+    }
+  }
+  mock_resource "google_iam_workload_identity_pool" {
+    defaults = { name = "projects/1/locations/global/workloadIdentityPools/github" }
+  }
+  mock_resource "google_compute_network" {
+    defaults = { id = "projects/test-project/global/networks/plasurf-vpc" }
+  }
+  mock_resource "google_sql_database_instance" {
+    defaults = { private_ip_address = "10.0.0.3" }
+  }
+}
+mock_provider "google-beta" {}
+
+variables {
+  project_id      = "test-project"
+  web_image       = "web:1"
+  api_image       = "api:1"
+  migrate_image   = "migrate:1"
+  admin_web_image = "admin-web:1"
+  admin_api_image = "admin-api:1"
+}
+
+run "deploy_accounts_follow_services" {
+  command = plan
+  variables {
+    enable_github_actions = true
+    enable_web            = true
+  }
+  assert {
+    condition     = keys(google_service_account.deploy) == ["plasurf-web"]
+    error_message = "켜지 않은 앱의 배포 계정 생성"
+  }
+}
+
+run "no_deploy_account_without_github" {
+  command = plan
+  variables { enable_web = true }
+  assert {
+    condition     = length(google_service_account.deploy) == 0
+    error_message = "GitHub 연결 없이 배포 계정 생성"
+  }
+}
+
+run "deploy_accounts" {
+  command = apply
+  variables {
+    enable_github_actions = true
+    enable_database       = true
+    enable_api            = true
+    enable_admin_api      = true
+    enable_web            = true
+    enable_admin_web      = true
+  }
+  override_resource {
+    target = google_service_account.api[0]
+    values = {
+      name   = "projects/test-project/serviceAccounts/plasurf-api@test-project.iam.gserviceaccount.com"
+      email  = "plasurf-api@test-project.iam.gserviceaccount.com"
+      member = "serviceAccount:plasurf-api@test-project.iam.gserviceaccount.com"
+    }
+  }
+  override_resource {
+    target = google_service_account.admin_api[0]
+    values = {
+      name   = "projects/test-project/serviceAccounts/plasurf-admin-api@test-project.iam.gserviceaccount.com"
+      email  = "plasurf-admin-api@test-project.iam.gserviceaccount.com"
+      member = "serviceAccount:plasurf-admin-api@test-project.iam.gserviceaccount.com"
+    }
+  }
+  override_resource {
+    target = google_service_account.web["web"]
+    values = {
+      name   = "projects/test-project/serviceAccounts/plasurf-web@test-project.iam.gserviceaccount.com"
+      email  = "plasurf-web@test-project.iam.gserviceaccount.com"
+      member = "serviceAccount:plasurf-web@test-project.iam.gserviceaccount.com"
+    }
+  }
+  override_resource {
+    target = google_service_account.web["admin"]
+    values = {
+      name   = "projects/test-project/serviceAccounts/plasurf-admin-web@test-project.iam.gserviceaccount.com"
+      email  = "plasurf-admin-web@test-project.iam.gserviceaccount.com"
+      member = "serviceAccount:plasurf-admin-web@test-project.iam.gserviceaccount.com"
+    }
+  }
+  assert {
+    condition = { for app, m in google_service_account_iam_member.deploy_github : app => m.member } == {
+      plasurf-api       = "principal://iam.googleapis.com/projects/1/locations/global/workloadIdentityPools/github/subject/repo:Plasurf@277665445/plasurf-api@1489303513:environment:production"
+      plasurf-admin-api = "principal://iam.googleapis.com/projects/1/locations/global/workloadIdentityPools/github/subject/repo:Plasurf@277665445/plasurf-admin-api@1492542498:environment:production"
+      plasurf-web       = "principal://iam.googleapis.com/projects/1/locations/global/workloadIdentityPools/github/subject/repo:Plasurf@277665445/plasurf-web@1483085719:environment:production"
+      plasurf-admin-web = "principal://iam.googleapis.com/projects/1/locations/global/workloadIdentityPools/github/subject/repo:Plasurf@277665445/plasurf-admin-web@1490015735:environment:production"
+    }
+    error_message = "production 환경이 아닌 작업이나 다른 저장소 허용"
+  }
+  assert {
+    condition     = alltrue([for app, m in google_cloud_run_v2_service_iam_member.deploy : m.name == app && m.role == "roles/run.developer"]) && length(google_cloud_run_v2_service_iam_member.deploy) == 4
+    error_message = "다른 앱의 서비스 변경 가능"
+  }
+  assert {
+    condition     = alltrue([for app, m in google_service_account_iam_member.deploy_runtime : m.service_account_id == "projects/test-project/serviceAccounts/${app}@test-project.iam.gserviceaccount.com" && m.role == "roles/iam.serviceAccountUser"]) && length(google_service_account_iam_member.deploy_runtime) == 4
+    error_message = "다른 앱의 실행 계정 사용 가능"
+  }
+  assert {
+    condition     = alltrue([for m in google_artifact_registry_repository_iam_member.deploy : m.role == "roles/artifactregistry.reader"])
+    error_message = "배포 계정의 이미지 권한"
+  }
+}
+
+# 앞 실행에서 만든 서비스에 다른 이미지를 지정해도 바뀌지 않아야 한다.
+run "deployed_images_kept" {
+  command = plan
+  variables {
+    enable_github_actions = true
+    enable_database       = true
+    enable_api            = true
+    enable_admin_api      = true
+    enable_web            = true
+    enable_admin_web      = true
+    web_image             = "web:2"
+    admin_web_image       = "admin-web:2"
+    api_image             = "api:2"
+    admin_api_image       = "admin-api:2"
+  }
+  assert {
+    condition     = [google_cloud_run_v2_service.web["web"].template[0].containers[0].image, google_cloud_run_v2_service.web["admin"].template[0].containers[0].image, google_cloud_run_v2_service.api[0].template[0].containers[0].image, google_cloud_run_v2_service.admin_api[0].template[0].containers[0].image] == ["web:1", "admin-web:1", "api:1", "admin-api:1"]
+    error_message = "배포된 이미지를 되돌림"
+  }
+}

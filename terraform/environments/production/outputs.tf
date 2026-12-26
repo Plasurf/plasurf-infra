@@ -40,10 +40,15 @@ output "secret_ids" {
 }
 
 output "github_actions" {
-  description = "plasurf-infra 저장소의 Actions 비밀값으로 등록할 값"
+  description = "이미지를 올리는 저장소마다 Actions 비밀값으로 등록할 값"
   value = var.enable_github_actions ? {
     GCP_WORKLOAD_IDENTITY_PROVIDER = google_iam_workload_identity_pool_provider.github[0].name
     GCP_IMAGE_PUSH_ACCOUNT         = google_service_account.image_push[0].email
     GCP_IMAGE_REPOSITORY           = "${google_artifact_registry_repository.images.location}-docker.pkg.dev/${var.project_id}/${google_artifact_registry_repository.images.repository_id}"
   } : null
+}
+
+output "github_deploy_accounts" {
+  description = "앱 저장소마다 GCP_DEPLOY_ACCOUNT 비밀값으로 등록할 배포 계정"
+  value       = { for app, account in google_service_account.deploy : app => account.email }
 }
