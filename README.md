@@ -3,6 +3,7 @@
 Terraform, PostgreSQL 마이그레이션, Cloud Run Job 워커를 함께 관리하는 프로젝트다. Terraform 운영 구성의 초안을 작성했으며, 실제 GCP 리소스는 생성하지 않았다. 상세한 범위와 적용 전제는 [Terraform 안내](terraform/environments/production/README.md)를 따른다.
 
 ```text
+.github/workflows/          PR마다 실행하는 검사
 terraform/
   environments/production/  운영 환경
   modules/                  재사용할 인프라 모듈
@@ -24,9 +25,26 @@ DB는 Cloud SQL for PostgreSQL 18을 기준으로 하며 로컬 개발도 Postgr
 - 비밀값은 Secret Manager에 직접 버전으로 등록한다. Terraform은 시크릿 리소스, 필요한 서비스 계정의 접근 권한과 Job의 시크릿 참조만 관리하며 값을 읽거나 상태에 넣지 않는다.
 - 워커는 하나의 이미지로 빌드하고 작업 종류를 인자로 받는 별도 Cloud Run Job으로 실행한다. 실행 주기와 재시도 등은 Job별로 설정한다.
 - 마이그레이션은 Flyway로 관리하고, 배포 직전 별도 Job으로 실행해 성공을 확인한 뒤 앱을 배포한다. 운영 Job은 `migrations/Dockerfile`로 빌드한 이미지를 사용하며, 배포 파이프라인에서 실행하는 구성은 추후 추가한다.
-- Terraform과 이미지 배포가 같은 Job 설정을 덮어쓰지 않도록 이미지 버전을 Terraform 입력으로 전달한다. 실제 CI 구성은 배포 방식을 정한 뒤 추가한다.
+- Terraform과 이미지 배포가 같은 Job 설정을 덮어쓰지 않도록 이미지 버전을 Terraform 입력으로 전달한다. 이미지 빌드와 배포를 자동화하는 구성은 배포 방식을 정한 뒤 추가한다.
 
 민감값, 로컬 환경 설정, Terraform 상태와 실행 계획은 Git에 커밋하지 않는다.
+
+## 검사
+
+PR을 올리거나 main에 병합하면 GitHub Actions가 아래 검사를 실행한다. GCP에 접속하지 않으며 배포도 하지 않는다. 로컬에서는 저장소 루트에서 실행한다. 마이그레이션 검사에는 Docker가 필요하고, 다른 저장소는 필요 없다.
+
+```sh
+# Terraform 형식, 문법, 활성화 조합과 권한 범위
+terraform fmt -check -recursive terraform
+terraform -chdir=terraform/environments/production init -backend=false
+terraform -chdir=terraform/environments/production validate
+terraform -chdir=terraform/environments/production test
+
+# 마이그레이션 적용, 제약과 DB 계정별 권한
+migrations/tests/run.sh
+```
+
+이미 운영 상태 버킷으로 초기화한 폴더에서는 `init`을 다시 실행하지 않는다. 동의 문서 등록 CLI의 테스트는 [CLI 안내](jobs/consent/README.md#테스트와-의존성)를 따른다.
 
 ## 로컬 Compose
 
