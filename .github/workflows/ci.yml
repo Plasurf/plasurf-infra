@@ -15,6 +15,22 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  co-author:
+    name: Co-Authored-By 검사
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # 규칙을 정하기 전의 기록은 제외하고 이 PR의 커밋만 검사한다.
+      - run: .github/scripts/check-co-author.sh "$BASE..$HEAD"
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+
   terraform:
     name: Terraform 검사
     runs-on: ubuntu-latest
