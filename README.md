@@ -19,6 +19,8 @@ jobs/
 
 DB는 Cloud SQL for PostgreSQL 18을 기준으로 하며 로컬 개발도 PostgreSQL 18을 사용한다. Cloud SQL 마이너 버전은 자동 유지 관리에 따른다.
 
+브랜치, 커밋, 마이그레이션과 공개 저장소에서 지킬 규칙은 [작업 규칙](CONTRIBUTING.md)에 있다.
+
 ## 관리 원칙
 
 - Terraform은 환경별로 실행하고 상태는 접근이 제한되고 객체 버전 관리가 켜진 별도 GCS 버킷에 보관한다. 백엔드 초기화 시 사전에 준비한 버킷을 지정한다.
