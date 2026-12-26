@@ -9,6 +9,12 @@ variable "region" {
   default     = "asia-northeast3"
 }
 
+variable "enable_github_actions" {
+  description = "GitHub Actions의 이미지 업로드 허용 여부"
+  type        = bool
+  default     = false
+}
+
 variable "enable_database" {
   description = "Cloud SQL과 사설 서비스 연결 생성 여부"
   type        = bool

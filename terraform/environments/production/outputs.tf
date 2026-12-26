@@ -38,3 +38,12 @@ output "secret_ids" {
   description = "값을 직접 등록해야 하는 Secret Manager 항목"
   value       = sort([for secret in google_secret_manager_secret.app : secret.secret_id])
 }
+
+output "github_actions" {
+  description = "plasurf-infra 저장소의 Actions 비밀값으로 등록할 값"
+  value = var.enable_github_actions ? {
+    GCP_WORKLOAD_IDENTITY_PROVIDER = google_iam_workload_identity_pool_provider.github[0].name
+    GCP_IMAGE_PUSH_ACCOUNT         = google_service_account.image_push[0].email
+    GCP_IMAGE_REPOSITORY           = "${google_artifact_registry_repository.images.location}-docker.pkg.dev/${var.project_id}/${google_artifact_registry_repository.images.repository_id}"
+  } : null
+}

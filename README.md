@@ -3,7 +3,7 @@
 Terraform, PostgreSQL 마이그레이션, Cloud Run Job 워커를 함께 관리하는 프로젝트다. Terraform 운영 구성의 초안을 작성했으며, 실제 GCP 리소스는 생성하지 않았다. 상세한 범위와 적용 전제는 [Terraform 안내](terraform/environments/production/README.md)를 따른다. 전체 구조는 [인프라 구성도](terraform/README.md#인프라-구성)에서 볼 수 있다.
 
 ```text
-.github/workflows/          PR마다 실행하는 검사
+.github/workflows/          PR마다 실행하는 검사와 main의 이미지 업로드
 terraform/
   environments/production/  운영 환경
   modules/                  재사용할 인프라 모듈
@@ -33,7 +33,7 @@ DB는 Cloud SQL for PostgreSQL 18을 기준으로 하며 로컬 개발도 Postgr
 
 ## 검사
 
-PR을 올리거나 main에 병합하면 GitHub Actions가 아래 검사를 실행한다. GCP에 접속하지 않으며 배포도 하지 않는다. 로컬에서는 저장소 루트에서 실행한다. 마이그레이션 검사에는 Docker가 필요하고, 다른 저장소는 필요 없다.
+PR을 올리거나 main에 병합하면 GitHub Actions가 아래 검사를 실행한다. 검사는 GCP에 접속하지 않으며 배포도 하지 않는다. main에서는 검사를 통과한 뒤 [마이그레이션 이미지를 올린다](terraform/environments/production/README.md#github-actions-이미지-업로드). 로컬에서는 저장소 루트에서 실행한다. 마이그레이션 검사에는 Docker가 필요하고, 다른 저장소는 필요 없다.
 
 ```sh
 # Terraform 형식, 문법, 활성화 조합과 권한 범위
