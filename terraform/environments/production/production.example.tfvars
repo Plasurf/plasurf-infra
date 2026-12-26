@@ -15,6 +15,7 @@ enable_api_load_balancer   = false
 enable_api_dns_record      = false
 enable_admin_api           = false
 enable_admin_email         = false
+enable_first_owner_job     = false
 enable_admin_load_balancer = false
 enable_admin_dns_record    = false
 enable_legal_bucket        = false
@@ -33,6 +34,9 @@ enable_consent_job         = false
 
 # 동의 문서 등록 Job을 실행할 운영자
 # consent_job_operators = ["user:OPERATOR_EMAIL"]
+
+# 최초 OWNER 발급 Job을 실행할 운영자
+# first_owner_job_operators = ["user:OPERATOR_EMAIL"]
 
 # 소셜 로그인 클라이언트 ID. 비밀값은 Secret Manager에 등록한다.
 # oauth_google_client_id = "GOOGLE_CLIENT_ID"

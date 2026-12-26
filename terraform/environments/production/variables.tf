@@ -332,6 +332,32 @@ variable "enable_admin_email" {
   }
 }
 
+variable "enable_first_owner_job" {
+  description = "최초 OWNER 발급 Cloud Run Job 생성 여부. 관리자 메일 발송을 확인하고 승인된 이메일을 등록한 뒤에 켜고, 최초 가동을 마치면 끈다."
+  type        = bool
+  default     = false
+  validation {
+    condition     = !var.enable_first_owner_job || var.enable_admin_email
+    error_message = "최초 OWNER 발급 Job을 활성화하려면 enable_admin_email이 필요합니다."
+  }
+}
+
+variable "first_owner_reissue" {
+  description = "유효한 초대 링크가 있어도 다시 보낼지 여부. 재발급할 때만 켜고 실행한 뒤 끈다."
+  type        = bool
+  default     = false
+}
+
+variable "first_owner_job_operators" {
+  description = "최초 OWNER 발급 Job을 실행할 운영자. user:, group:, serviceAccount: 형식으로 지정한다."
+  type        = set(string)
+  default     = []
+  validation {
+    condition     = alltrue([for member in var.first_owner_job_operators : can(regex("^(user|group|serviceAccount):[^@\\s]+@[^@\\s]+$", member))])
+    error_message = "운영자는 user:, group:, serviceAccount:로 시작하는 이메일이어야 합니다."
+  }
+}
+
 variable "admin_api_image" {
   description = "관리자 API 컨테이너 이미지 URI"
   type        = string
