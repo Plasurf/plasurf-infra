@@ -4,8 +4,13 @@ locals {
   github_owner_id = "277665445"
 
   # 이미지를 올릴 수 있는 워크플로 파일과 브랜치. PR에서 실행되면 @ 뒤가 달라져 거절된다.
+  # 앱 저장소에서 파일 이름이나 기준 브랜치를 바꾸면 여기도 바꾼다.
   image_push_workflows = toset([
     "Plasurf/plasurf-infra/.github/workflows/ci.yml@refs/heads/main",
+    "Plasurf/plasurf-api/.github/workflows/image.yml@refs/heads/dev",
+    "Plasurf/plasurf-admin-api/.github/workflows/image.yml@refs/heads/main",
+    "Plasurf/plasurf-web/.github/workflows/image.yml@refs/heads/main",
+    "Plasurf/plasurf-admin-web/.github/workflows/image.yml@refs/heads/main",
   ])
 }
 

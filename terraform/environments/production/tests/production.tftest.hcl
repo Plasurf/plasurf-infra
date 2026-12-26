@@ -39,8 +39,14 @@ run "defaults_off" {
 run "github_image_push" {
   variables { enable_github_actions = true }
   assert {
-    condition     = [for m in google_service_account_iam_member.image_push_github : m.member] == ["principalSet://iam.googleapis.com/projects/1/locations/global/workloadIdentityPools/github/attribute.workflow_ref/Plasurf/plasurf-infra/.github/workflows/ci.yml@refs/heads/main"]
-    error_message = "main의 CI가 아닌 워크플로 허용"
+    condition = toset([for m in google_service_account_iam_member.image_push_github : m.member]) == toset([
+      "principalSet://iam.googleapis.com/projects/1/locations/global/workloadIdentityPools/github/attribute.workflow_ref/Plasurf/plasurf-infra/.github/workflows/ci.yml@refs/heads/main",
+      "principalSet://iam.googleapis.com/projects/1/locations/global/workloadIdentityPools/github/attribute.workflow_ref/Plasurf/plasurf-api/.github/workflows/image.yml@refs/heads/dev",
+      "principalSet://iam.googleapis.com/projects/1/locations/global/workloadIdentityPools/github/attribute.workflow_ref/Plasurf/plasurf-admin-api/.github/workflows/image.yml@refs/heads/main",
+      "principalSet://iam.googleapis.com/projects/1/locations/global/workloadIdentityPools/github/attribute.workflow_ref/Plasurf/plasurf-web/.github/workflows/image.yml@refs/heads/main",
+      "principalSet://iam.googleapis.com/projects/1/locations/global/workloadIdentityPools/github/attribute.workflow_ref/Plasurf/plasurf-admin-web/.github/workflows/image.yml@refs/heads/main",
+    ])
+    error_message = "정해진 워크플로와 브랜치가 아닌 곳 허용"
   }
   assert {
     condition     = google_iam_workload_identity_pool_provider.github[0].attribute_condition == "assertion.repository_owner_id == '277665445'"
