@@ -50,11 +50,33 @@ run "no_deploy_account_without_github" {
   }
 }
 
+run "no_migrate_account_without_github" {
+  command = plan
+  variables {
+    enable_database    = true
+    enable_migrate_job = true
+  }
+  assert {
+    condition     = length(google_service_account.migrate_run) == 0 && length(google_cloud_run_v2_job.migrate) == 1
+    error_message = "GitHub 연결 없이 마이그레이션 실행 계정 생성"
+  }
+}
+
+run "no_migrate_account_without_job" {
+  command = plan
+  variables { enable_github_actions = true }
+  assert {
+    condition     = length(google_service_account.migrate_run) == 0
+    error_message = "Job 없이 마이그레이션 실행 계정 생성"
+  }
+}
+
 run "deploy_accounts" {
   command = apply
   variables {
     enable_github_actions = true
     enable_database       = true
+    enable_migrate_job    = true
     enable_api            = true
     enable_admin_api      = true
     enable_web            = true
@@ -92,6 +114,22 @@ run "deploy_accounts" {
       member = "serviceAccount:plasurf-admin-web@test-project.iam.gserviceaccount.com"
     }
   }
+  override_resource {
+    target = google_service_account.migrate[0]
+    values = {
+      name   = "projects/test-project/serviceAccounts/plasurf-migrate@test-project.iam.gserviceaccount.com"
+      email  = "plasurf-migrate@test-project.iam.gserviceaccount.com"
+      member = "serviceAccount:plasurf-migrate@test-project.iam.gserviceaccount.com"
+    }
+  }
+  override_resource {
+    target = google_service_account.migrate_run[0]
+    values = {
+      name   = "projects/test-project/serviceAccounts/plasurf-migrate-run@test-project.iam.gserviceaccount.com"
+      email  = "plasurf-migrate-run@test-project.iam.gserviceaccount.com"
+      member = "serviceAccount:plasurf-migrate-run@test-project.iam.gserviceaccount.com"
+    }
+  }
   assert {
     condition = { for app, m in google_service_account_iam_member.deploy_github : app => m.member } == {
       plasurf-api       = "principal://iam.googleapis.com/projects/1/locations/global/workloadIdentityPools/github/subject/repo:Plasurf@277665445/plasurf-api@1489303513:environment:production"
@@ -113,6 +151,18 @@ run "deploy_accounts" {
     condition     = alltrue([for m in google_artifact_registry_repository_iam_member.deploy : m.role == "roles/artifactregistry.reader"])
     error_message = "배포 계정의 이미지 권한"
   }
+  assert {
+    condition     = google_service_account_iam_member.migrate_run_github[0].member == "principal://iam.googleapis.com/projects/1/locations/global/workloadIdentityPools/github/subject/repo:Plasurf@277665445/plasurf-infra@1490004446:environment:production" && google_service_account_iam_member.migrate_run_github[0].service_account_id == google_service_account.migrate_run[0].name
+    error_message = "plasurf-infra의 production 환경이 아닌 작업에 마이그레이션 허용"
+  }
+  assert {
+    condition     = google_cloud_run_v2_job_iam_member.migrate_run[0].name == "plasurf-migrate" && google_cloud_run_v2_job_iam_member.migrate_run[0].role == "roles/run.developer" && google_cloud_run_v2_job_iam_member.migrate_run[0].member == google_service_account.migrate_run[0].member
+    error_message = "마이그레이션 Job 실행 권한"
+  }
+  assert {
+    condition     = google_service_account_iam_member.migrate_run_runtime[0].service_account_id == google_service_account.migrate[0].name && google_service_account_iam_member.migrate_run_runtime[0].role == "roles/iam.serviceAccountUser" && google_artifact_registry_repository_iam_member.migrate_run[0].role == "roles/artifactregistry.reader"
+    error_message = "마이그레이션 실행 계정이 다른 계정이나 이미지 쓰기 권한을 가짐"
+  }
 }
 
 # 앞 실행에서 만든 서비스에 다른 이미지를 지정해도 바뀌지 않아야 한다.
@@ -121,10 +171,12 @@ run "deployed_images_kept" {
   variables {
     enable_github_actions = true
     enable_database       = true
+    enable_migrate_job    = true
     enable_api            = true
     enable_admin_api      = true
     enable_web            = true
     enable_admin_web      = true
+    migrate_image         = "migrate:2"
     web_image             = "web:2"
     admin_web_image       = "admin-web:2"
     api_image             = "api:2"
@@ -133,5 +185,9 @@ run "deployed_images_kept" {
   assert {
     condition     = [google_cloud_run_v2_service.web["web"].template[0].containers[0].image, google_cloud_run_v2_service.web["admin"].template[0].containers[0].image, google_cloud_run_v2_service.api[0].template[0].containers[0].image, google_cloud_run_v2_service.admin_api[0].template[0].containers[0].image] == ["web:1", "admin-web:1", "api:1", "admin-api:1"]
     error_message = "배포된 이미지를 되돌림"
+  }
+  assert {
+    condition     = google_cloud_run_v2_job.migrate[0].template[0].template[0].containers[0].image == "migrate:1"
+    error_message = "마이그레이션 이미지를 되돌림"
   }
 }

@@ -12,7 +12,7 @@
 - `dns.tf`: Cloud DNS 공개 영역, 기존 레코드와 선택적인 회원 웹·API·관리자 A 레코드
 - `web.tf`, `load_balancer.tf`: 웹 Cloud Run 서비스와 회원 웹·API·관리자 도메인용 HTTPS 로드밸런서
 - `secrets.tf`: Secret Manager 항목과 실행 주체별 읽기 권한
-- `migrate.tf`: 배포 직전에 실행하는 Flyway Job
+- `migrate.tf`: 앱 배포 전에 실행하는 Flyway Job과 GitHub Actions의 실행 계정
 - `api.tf`: 회원 API Cloud Run 서비스
 - `legal.tf`: 동의 문서 원문 버킷과 회원 API의 읽기 권한
 - `consent.tf`: 동의 문서 등록 Job과 운영자의 실행 권한
@@ -51,7 +51,7 @@
 3. 같은 저장소의 **변수** `GCP_IMAGE_PUSH`를 `true`로 등록한다. 등록하기 전에는 업로드 작업을 건너뛴다.
 4. `plasurf-infra`는 Actions에서 CI를 main으로 직접 실행하고 결과 요약의 digest를 확인한다. 앱 저장소는 각 저장소의 배포 문서를 따른다.
 
-마이그레이션 이미지의 태그는 `migrations/Dockerfile`이나 `migrations/sql/`을 마지막으로 바꾼 커밋이다. 같은 태그가 있으면 다시 만들지 않는다. 태그는 옮길 수 있으므로 `migrate_image`에는 결과 요약의 digest를 `.../migrate@sha256:...` 형식으로 지정한다.
+마이그레이션 이미지의 태그는 `migrations/Dockerfile`이나 `migrations/sql/`을 마지막으로 바꾼 커밋이다. 같은 태그가 있으면 다시 만들지 않는다. 태그는 옮길 수 있으므로 [실행할 때](#운영-db-마이그레이션)는 결과 요약의 커밋과 digest를 함께 지정한다.
 
 ## 앱 배포 계정
 
@@ -63,7 +63,27 @@
 
 `web_image`, `admin_web_image`, `api_image`, `admin_api_image`는 서비스를 처음 만들 때만 쓴다. 이후 이미지와 트래픽은 앱 저장소의 배포와 롤백이 바꾸며 Terraform은 되돌리지 않는다. 롤백으로 트래픽을 이전 리비전에 고정한 동안에는 Terraform으로 바꾼 설정도 새 리비전에만 들어가고 트래픽을 받지 않는다.
 
-API의 배포에서 마이그레이션을 실행하는 권한은 아직 없다.
+앱 배포 계정으로는 마이그레이션을 실행할 수 없다.
+
+## 운영 DB 마이그레이션
+
+운영 DB 변경은 앱 배포에 포함하지 않는다. DB 담당자가 이 저장소의 `migrate.yml`로 먼저 실행하고, 성공을 확인한 뒤 앱을 배포한다. 병합만으로는 운영 DB가 바뀌지 않는다.
+
+처음 한 번 준비한다.
+
+1. `plasurf-infra`에 `production` 환경을 만들고 필수 승인자를 지정한 뒤 `main` 브랜치만 허용한다. GCP는 작업이 이 환경에서 실행됐는지만 확인하므로 **2번보다 먼저** 설정한다. 설정이 없으면 워크플로가 멈춘다.
+2. `enable_github_actions`와 `enable_migrate_job`을 켜서 적용한다. `terraform output github_migrate_account`의 값을 이 환경의 비밀값 `GCP_MIGRATE_ACCOUNT`로 등록한다. 나머지는 [이미지 업로드](#github-actions-이미지-업로드)에서 등록한 값을 쓴다.
+
+DB를 바꿀 때마다 아래 순서로 실행한다.
+
+1. main의 CI 결과 요약에서 `migrate` 이미지의 커밋과 digest를 확인한다.
+2. Actions의 "운영 DB 마이그레이션"을 main에서 시작하고 두 값을 입력한다.
+3. 승인자는 결과 요약에서 마지막 버전과 주의 문구를 확인하고 승인한다.
+4. 성공하면 앱을 배포한다. 실패하면 이 변경이 필요한 앱을 배포하지 않고 Cloud Run에서 `plasurf-migrate`의 실행 기록을 확인한다. 자동으로 다시 실행하지 않는다.
+
+워크플로를 취소하거나 제한 시간을 넘겨도 이미 시작한 Job은 계속 실행될 수 있다. 다시 시작하기 전에 Job이 끝났는지 확인한다. 앱을 롤백해도 DB는 되돌리지 않는다.
+
+`migrate_image`는 Job을 처음 만들 때만 쓰며, Terraform은 이후 이미지를 되돌리지 않는다. 첫 실행 뒤 `terraform plan`에 Job의 변경이 나오지 않는지 확인한다.
 
 ## API까지 켜는 순서
 
@@ -82,7 +102,7 @@ API의 배포에서 마이그레이션을 실행하는 권한은 아직 없다.
    ALTER DATABASE plasurf OWNER TO plasurf_migrate;
    ```
 
-4. 저장소 루트에서 `docker buildx build --platform linux/amd64 -t MIGRATE_IMAGE --push migrations`로 이미지를 올리고 `enable_migrate_job = true`로 Job을 만든다. `gcloud run jobs execute plasurf-migrate --region asia-northeast3 --wait`로 실행하고 성공을 확인한다.
+4. CI가 올린 이미지의 digest를 `migrate_image`에 `.../migrate@sha256:...` 형식으로 지정하고 `enable_migrate_job = true`로 Job을 만든다. [운영 DB 마이그레이션](#운영-db-마이그레이션) 순서로 실행하고 성공을 확인한다.
 5. `enable_api = true`로 회원 API를 만든다. 공개하려면 `enable_web_load_balancer`와 `enable_api_load_balancer`를 켜고, API 도메인의 A 레코드를 출력 IP로 지정한다. Cloud DNS를 사용하면 `enable_api_dns_record`로 만들 수 있다.
 
 6. `enable_admin_api = true`로 관리자 API를 만든다. 관리자 도메인은 `VITE_API_MODE=http`로 빌드한 관리자 웹 이미지를 준비한 뒤 `enable_admin_web`과 `enable_admin_load_balancer`를 켜서 공개한다. DNS는 회원 API와 같은 방식으로 `enable_admin_dns_record`를 사용한다.
@@ -183,7 +203,7 @@ DB 역할을 마이그레이션 뒤에 만들었다면 migrate Job을 다시 실
 - Cloud SQL은 기본 비활성화다. DB 역할은 위 순서의 SQL로 직접 만든다. 최대 연결 50개 중 회원 API가 인스턴스당 6개로 최대 18개, 관리자 API가 인스턴스당 4개로 최대 8개를 사용한다. SQL 마이그레이션은 로컬 PostgreSQL 18.7에서 V18까지 적용을 확인했으며 Cloud SQL에서는 검증 전이다.
 - media-processor는 기본 비활성화다. 내부 ingress, 인증 필수, 전용 Pub/Sub 푸시 계정, Storage 알림, 원본 2일 삭제 규칙과 업로드 CORS는 정의했다. 인스턴스는 1 vCPU·2GiB로 한 번에 한 건을 처리하고 요청은 75초로 제한한다. CORS는 `PUT`과 `Content-Type`·`x-goog-content-length-range` 헤더만 허용하므로 API가 발급하는 업로드 메서드·헤더와 맞춰야 한다. DB 인증·연결 환경 변수와 Secret Manager, 나머지 버킷의 접근, 재시도 간격·데드레터·알림은 애플리케이션 계약 및 운영 정책 확정 후 추가한다. 코드가 준비되기 전 켜면 실제 처리되지 않는 이벤트가 쌓일 수 있다.
 - 회원 API는 아직 메일을 보낼 수 없어 이메일 가입 인증을 완료할 수 없다. 앱에 Resend 발송기가 추가되면 키와 발송 설정을 연결한다. 관리자 API의 메일 발송은 `enable_admin_email`로 켠다. 꺼져 있으면 초대·비밀번호 재설정 메일은 늘 실패로 기록된다.
-- 미디어 처리 외 워커, evidence·audit 버킷, 회원 API의 Resend 연결, API 배포의 마이그레이션 실행은 아직 구현하지 않았다.
+- 미디어 처리 외 워커, evidence·audit 버킷, 회원 API의 Resend 연결은 아직 구현하지 않았다.
 - 서브넷은 자동 격리 경계가 아니다. API와 워커를 추가할 때 서비스 계정·DB 계정·네트워크 송신 정책을 함께 설정한다.
 
 ## 가비아에서 Cloud DNS로 이전

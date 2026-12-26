@@ -1,0 +1,74 @@
+# 운영 DB 마이그레이션. DB 담당자가 main에서 직접 시작하고 production 환경의 승인을 받은 뒤 실행한다.
+name: 운영 DB 마이그레이션
+
+run-name: 운영 DB 마이그레이션 ${{ inputs.commit }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: 이미지 태그인 40자리 커밋 (CI 결과 요약에 있음)
+        required: true
+        type: string
+      digest:
+        description: 적용할 이미지 digest (sha256:...)
+        required: true
+        type: string
+
+permissions: {}
+
+# 한 번에 하나만 실행한다. 실행 중인 마이그레이션은 멈추지 않는다.
+concurrency:
+  group: production-migrate
+  cancel-in-progress: false
+
+env:
+  COMMIT: ${{ inputs.commit }}
+  DIGEST: ${{ inputs.digest }}
+
+jobs:
+  check:
+    name: 요청 확인
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # 환경이 없으면 GitHub가 보호 규칙 없이 만들므로, 승인 없이 실행되지 않게 먼저 확인한다.
+      - run: .github/scripts/check-migrate-request.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  migrate:
+    name: 마이그레이션 실행
+    needs: check
+    runs-on: ubuntu-latest
+    # Job의 제한 시간 30분보다 길게 둔다.
+    timeout-minutes: 45
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        id: auth
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_MIGRATE_ACCOUNT }}
+          token_format: access_token
+          access_token_lifetime: 3600s
+          create_credentials_file: false
+          # 프로젝트 ID가 환경 변수로 등록되어 공개 로그에 찍히지 않게 한다.
+          export_environment_variables: false
+      - run: .github/scripts/run-migrate-job.sh
+        env:
+          CLOUDSDK_AUTH_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+          REPOSITORY: ${{ secrets.GCP_IMAGE_REPOSITORY }}

@@ -57,3 +57,8 @@ output "github_deploy_accounts" {
   description = "앱 저장소마다 GCP_DEPLOY_ACCOUNT 비밀값으로 등록할 배포 계정"
   value       = { for app, account in google_service_account.deploy : app => account.email }
 }
+
+output "github_migrate_account" {
+  description = "plasurf-infra의 production 환경에 GCP_MIGRATE_ACCOUNT 비밀값으로 등록할 계정"
+  value       = try(google_service_account.migrate_run[0].email, null)
+}

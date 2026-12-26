@@ -269,7 +269,7 @@ variable "enable_migrate_job" {
 }
 
 variable "migrate_image" {
-  description = "migrations/Dockerfile로 빌드한 이미지 URI"
+  description = "마이그레이션 Job을 처음 만들 때 쓸 이미지 URI. 이후에는 migrate.yml이 바꾼다."
   type        = string
   default     = ""
   validation {

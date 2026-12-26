@@ -26,8 +26,8 @@ DB는 Cloud SQL for PostgreSQL 18을 기준으로 하며 로컬 개발도 Postgr
 - Terraform은 환경별로 실행하고 상태는 접근이 제한되고 객체 버전 관리가 켜진 별도 GCS 버킷에 보관한다. 백엔드 초기화 시 사전에 준비한 버킷을 지정한다.
 - 비밀값은 Secret Manager에 직접 버전으로 등록한다. Terraform은 시크릿 리소스, 필요한 서비스 계정의 접근 권한과 Job의 시크릿 참조만 관리하며 값을 읽거나 상태에 넣지 않는다.
 - 워커는 하나의 이미지로 빌드하고 작업 종류를 인자로 받는 별도 Cloud Run Job으로 실행한다. 실행 주기와 재시도 등은 Job별로 설정한다.
-- 마이그레이션은 Flyway로 관리하고, 배포 직전 별도 Job으로 실행해 성공을 확인한 뒤 앱을 배포한다. 운영 Job은 `migrations/Dockerfile`로 빌드한 이미지를 사용하며, 배포 파이프라인에서 실행하는 구성은 추후 추가한다.
-- Terraform과 이미지 배포가 같은 Job 설정을 덮어쓰지 않도록 이미지 버전을 Terraform 입력으로 전달한다. 이미지 빌드와 배포를 자동화하는 구성은 배포 방식을 정한 뒤 추가한다.
+- 마이그레이션은 Flyway로 관리하고, 앱 배포에 포함하지 않는다. DB 담당자가 [별도 워크플로](terraform/environments/production/README.md#운영-db-마이그레이션)로 승인을 받아 실행하고, 성공을 확인한 뒤 앱을 배포한다. 운영 Job은 `migrations/Dockerfile`로 빌드한 이미지를 사용한다.
+- Terraform과 이미지 배포가 같은 Job 설정을 덮어쓰지 않도록 Terraform은 앱과 마이그레이션 Job을 처음 만들 때만 이미지를 지정한다. 이후 이미지는 배포 워크플로가 바꾼다.
 
 민감값, 로컬 환경 설정, Terraform 상태와 실행 계획은 Git에 커밋하지 않는다.
 
