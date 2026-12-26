@@ -48,6 +48,9 @@ resource "google_cloud_run_v2_service" "api" {
   ingress             = "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER"
   deletion_protection = true
 
+  # 회원 인증은 앱이 처리한다. 조직 정책이 allUsers 권한을 막으므로 도메인을 공개할 때 호출 권한 검사를 끈다.
+  invoker_iam_disabled = var.enable_api_load_balancer
+
   template {
     service_account = google_service_account.api[0].email
 
@@ -106,14 +109,4 @@ resource "google_cloud_run_v2_service" "api" {
   }
 
   depends_on = [google_secret_manager_secret_iam_member.reader, google_storage_bucket_iam_member.api_read_legal]
-}
-
-# 회원 인증은 앱이 처리하므로 로드밸런서를 거친 익명 호출을 허용한다.
-resource "google_cloud_run_v2_service_iam_member" "api_public" {
-  count    = var.enable_api_load_balancer ? 1 : 0
-  project  = var.project_id
-  location = var.region
-  name     = google_cloud_run_v2_service.api[0].name
-  role     = "roles/run.invoker"
-  member   = "allUsers"
 }

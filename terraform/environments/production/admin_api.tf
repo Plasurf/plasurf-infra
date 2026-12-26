@@ -37,6 +37,9 @@ resource "google_cloud_run_v2_service" "admin_api" {
   ingress             = "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER"
   deletion_protection = true
 
+  # 관리자 세션과 역할은 앱이 확인한다. 조직 정책이 allUsers 권한을 막으므로 도메인을 공개할 때 호출 권한 검사를 끈다.
+  invoker_iam_disabled = var.enable_admin_load_balancer
+
   template {
     service_account = google_service_account.admin_api[0].email
 
@@ -95,25 +98,6 @@ resource "google_cloud_run_v2_service" "admin_api" {
   }
 
   depends_on = [google_secret_manager_secret_iam_member.reader]
-}
-
-# 관리자 세션과 역할은 앱이 확인하므로 로드밸런서를 거친 익명 호출을 허용한다.
-resource "google_cloud_run_v2_service_iam_member" "admin_api_public" {
-  count    = var.enable_admin_load_balancer ? 1 : 0
-  project  = var.project_id
-  location = var.region
-  name     = google_cloud_run_v2_service.admin_api[0].name
-  role     = "roles/run.invoker"
-  member   = "allUsers"
-}
-
-resource "google_cloud_run_v2_service_iam_member" "admin_web_public" {
-  count    = var.enable_admin_load_balancer ? 1 : 0
-  project  = var.project_id
-  location = var.region
-  name     = google_cloud_run_v2_service.web["admin"].name
-  role     = "roles/run.invoker"
-  member   = "allUsers"
 }
 
 # 초대·재설정 화면의 일회용 토큰이 쿼리에 있으면 요청 로그에 남으므로 저장하지 않는다.
