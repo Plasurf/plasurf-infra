@@ -27,7 +27,7 @@ variables {
 run "defaults_off" {
   command = plan
   assert {
-    condition     = length(google_secret_manager_secret.app) == 0 && length(google_cloud_run_v2_service.api) == 0 && length(google_cloud_run_v2_job.migrate) == 0 && length(google_cloud_run_v2_job.consent) == 0
+    condition     = length(google_secret_manager_secret.app) == 0 && length(google_cloud_run_v2_service.api) == 0 && length(google_cloud_run_v2_job.migrate) == 0 && length(google_cloud_run_v2_job.consent) == 0 && length(google_cloud_run_v2_job.first_owner) == 0
     error_message = "기본값에서 생성됨"
   }
 }
@@ -48,7 +48,7 @@ run "migrate_only" {
     enable_migrate_job = true
   }
   assert {
-    condition     = join(",", keys(google_secret_manager_secret_iam_member.reader)) == "db-password-migrate"
+    condition     = join(",", keys(google_secret_manager_secret_iam_member.reader)) == "db-password-migrate migrate"
     error_message = "migrate 권한 범위"
   }
 }
@@ -60,7 +60,7 @@ run "api_without_oauth" {
     enable_api      = true
   }
   assert {
-    condition     = join(",", keys(google_secret_manager_secret_iam_member.reader)) == "db-password-member,member-access-token-signing-key,member-email-code-hmac-key,member-login-throttle-hmac-key,member-oauth-google-secret,member-oauth-kakao-secret,member-password-reset-hmac-key,member-resend-api-key"
+    condition     = join(",", keys(google_secret_manager_secret_iam_member.reader)) == "db-password-member api,member-access-token-signing-key api,member-email-code-hmac-key api,member-login-throttle-hmac-key api,member-oauth-google-secret api,member-oauth-kakao-secret api,member-password-reset-hmac-key api,member-resend-api-key api"
     error_message = "api 권한 범위"
   }
   assert {
@@ -114,7 +114,7 @@ run "admin_api_only" {
     enable_admin_api = true
   }
   assert {
-    condition     = join(",", keys(google_secret_manager_secret_iam_member.reader)) == "admin-login-throttle-hmac-key,admin-password-reset-hmac-key,admin-resend-api-key,db-password-admin"
+    condition     = join(",", keys(google_secret_manager_secret_iam_member.reader)) == "admin-login-throttle-hmac-key admin_api,admin-password-reset-hmac-key admin_api,admin-resend-api-key admin_api,db-password-admin admin_api"
     error_message = "관리자 비밀값 권한 범위"
   }
   assert {
@@ -220,7 +220,7 @@ run "consent_job" {
     consent_image       = "consent:1"
   }
   assert {
-    condition     = join(",", keys(google_secret_manager_secret_iam_member.reader)) == "db-password-consent" && length(google_cloud_run_v2_job_iam_member.consent_operator) == 0 && length(google_storage_bucket_iam_member.api_read_legal) == 0
+    condition     = join(",", keys(google_secret_manager_secret_iam_member.reader)) == "db-password-consent consent" && length(google_cloud_run_v2_job_iam_member.consent_operator) == 0 && length(google_storage_bucket_iam_member.api_read_legal) == 0
     error_message = "권한 범위"
   }
 }
@@ -283,6 +283,65 @@ run "reject_email_without_admin_api" {
   expect_failures = [var.enable_admin_email]
 }
 
+run "first_owner_job" {
+  command = plan
+  variables {
+    enable_database           = true
+    enable_admin_api          = true
+    enable_admin_email        = true
+    enable_first_owner_job    = true
+    first_owner_job_operators = ["user:op@example.com"]
+    secret_versions           = { "admin-first-owner-email" = "2" }
+  }
+  assert {
+    condition     = join(",", [for key in keys(google_secret_manager_secret_iam_member.reader) : key if endswith(key, " first_owner")]) == "admin-first-owner-email first_owner,admin-resend-api-key first_owner,db-password-admin first_owner"
+    error_message = "비밀값 권한 범위"
+  }
+  assert {
+    condition     = join(" ", google_cloud_run_v2_job.first_owner[0].template[0].template[0].containers[0].args) == "issue-first-owner" && google_cloud_run_v2_job.first_owner[0].template[0].template[0].max_retries == 0
+    error_message = "명령 또는 재시도"
+  }
+  assert {
+    condition     = join(",", sort([for m in google_cloud_run_v2_job_iam_member.first_owner_operator : "${m.name}/${m.member}/${m.role}"])) == "plasurf-first-owner/user:op@example.com/roles/run.invoker,plasurf-first-owner/user:op@example.com/roles/run.viewer"
+    error_message = "운영자 권한"
+  }
+  assert {
+    condition     = google_cloud_run_v2_job.first_owner[0].template[0].template[0].containers[0].image == google_cloud_run_v2_service.admin_api[0].template[0].containers[0].image
+    error_message = "관리자 API와 다른 이미지"
+  }
+}
+
+run "first_owner_reissue" {
+  command = plan
+  variables {
+    enable_database        = true
+    enable_admin_api       = true
+    enable_admin_email     = true
+    enable_first_owner_job = true
+    first_owner_reissue    = true
+  }
+  assert {
+    condition     = join(" ", google_cloud_run_v2_job.first_owner[0].template[0].template[0].containers[0].args) == "issue-first-owner --reissue" && length(google_cloud_run_v2_job_iam_member.first_owner_operator) == 0
+    error_message = "재발급 인자"
+  }
+}
+
+run "reject_first_owner_without_email" {
+  command = plan
+  variables {
+    enable_database        = true
+    enable_admin_api       = true
+    enable_first_owner_job = true
+  }
+  expect_failures = [var.enable_first_owner_job]
+}
+
+run "reject_public_first_owner_operator" {
+  command = plan
+  variables { first_owner_job_operators = ["allAuthenticatedUsers"] }
+  expect_failures = [var.first_owner_job_operators]
+}
+
 run "full" {
   command = apply
   variables {
@@ -301,6 +360,7 @@ run "full" {
     enable_admin_dns_record    = true
     enable_admin_email         = true
     enable_consent_job         = true
+    enable_first_owner_job     = true
     consent_image              = "consent:1"
     consent_job_operators      = ["user:op@example.com", "group:ops@example.com"]
     enable_legal_bucket        = true
@@ -341,7 +401,7 @@ run "full" {
     error_message = "등록 Job 권한"
   }
   assert {
-    condition     = one([for e in google_cloud_run_v2_service.admin_api[0].template[0].containers[0].env : e.value if e.name == "ADMIN_MAIL_SENDER"]) == "resend" && one([for e in google_cloud_run_v2_service.admin_api[0].template[0].containers[0].env : "${e.value_source[0].secret_key_ref[0].secret}:${e.value_source[0].secret_key_ref[0].version}" if e.name == "ADMIN_RESEND_API_KEY"]) == "plasurf-admin-resend-api-key:1" && contains(keys(google_secret_manager_secret_iam_member.reader), "admin-resend-api-key")
+    condition     = one([for e in google_cloud_run_v2_service.admin_api[0].template[0].containers[0].env : e.value if e.name == "ADMIN_MAIL_SENDER"]) == "resend" && one([for e in google_cloud_run_v2_service.admin_api[0].template[0].containers[0].env : "${e.value_source[0].secret_key_ref[0].secret}:${e.value_source[0].secret_key_ref[0].version}" if e.name == "ADMIN_RESEND_API_KEY"]) == "plasurf-admin-resend-api-key:1" && contains(keys(google_secret_manager_secret_iam_member.reader), "admin-resend-api-key admin_api")
     error_message = "관리자 메일 설정"
   }
   assert {
@@ -351,5 +411,9 @@ run "full" {
   assert {
     condition     = one([for e in google_cloud_run_v2_service.api[0].template[0].containers[0].env : e.value_source[0].secret_key_ref[0].secret if e.name == "PLASURF_PASSWORD_RESET_HMAC_KEY"]) == "plasurf-member-password-reset-hmac-key"
     error_message = "재설정 집계 키"
+  }
+  assert {
+    condition     = jsonencode({ for e in google_cloud_run_v2_job.first_owner[0].template[0].template[0].containers[0].env : e.name => length(e.value_source) > 0 ? "${e.value_source[0].secret_key_ref[0].secret}:${e.value_source[0].secret_key_ref[0].version}" : e.value }) == jsonencode({ ADMIN_ALLOWED_ORIGIN = "https://admin.plasurf.com", ADMIN_FIRST_OWNER_EMAIL = "plasurf-admin-first-owner-email:1", ADMIN_MAIL_SENDER = "resend", ADMIN_RESEND_API_KEY = "plasurf-admin-resend-api-key:1", DB_PASSWORD = "plasurf-db-password-admin:1", DB_R2DBC_URL = "r2dbc:postgresql://10.0.0.3:5432/plasurf?sslMode=require", DB_USERNAME = "plasurf_admin" })
+    error_message = "최초 OWNER Job 환경 변수"
   }
 }

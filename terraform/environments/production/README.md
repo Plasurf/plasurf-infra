@@ -15,6 +15,7 @@
 - `legal.tf`: 동의 문서 원문 버킷과 회원 API의 읽기 권한
 - `consent.tf`: 동의 문서 등록 Job과 운영자의 실행 권한
 - `admin_api.tf`: 관리자 API Cloud Run 서비스와 관리자 링크 토큰의 로그 제외
+- `first_owner.tf`: 최초 `OWNER` 발급 Job과 운영자의 실행 권한
 - `media.tf`: 내부 Cloud Run 서비스, Storage 알림과 인증된 Pub/Sub 푸시
 - `variables.tf`, `outputs.tf`: 운영 입력과 주요 결과
 
@@ -33,7 +34,7 @@
 비밀값 버전이 없으면 Job과 서비스를 만들 수 없으므로 나눠 적용한다.
 
 1. `enable_database = true`로 Cloud SQL과 비밀값 항목을 만든다.
-2. 비밀값마다 첫 버전을 등록한다. `db-password-*`에는 영문과 숫자로 만든 서로 다른 값, 서명 키와 HMAC 키에는 서로 다른 32바이트 이상 무작위 값을 사용한다. 소셜 로그인 비밀은 해당 클라이언트 ID를 입력할 때만 필요하다. `admin-resend-api-key`는 [관리자 메일 발송](#관리자-메일-발송)을 켜기 전에 등록하고, `member-resend-api-key`는 아직 서비스에 연결하지 않는다.
+2. 비밀값마다 첫 버전을 등록한다. `db-password-*`에는 영문과 숫자로 만든 서로 다른 값, 서명 키와 HMAC 키에는 서로 다른 32바이트 이상 무작위 값을 사용한다. 소셜 로그인 비밀은 해당 클라이언트 ID를 입력할 때만 필요하다. `admin-resend-api-key`는 [관리자 메일 발송](#관리자-메일-발송)을 켜기 전에, `admin-first-owner-email`은 [최초 OWNER 발급](#최초-owner-발급) 전에 등록하고, `member-resend-api-key`는 아직 서비스에 연결하지 않는다.
 3. DB의 `postgres` 계정으로 접속해 역할을 만든다. 비밀번호는 2번에서 등록한 값과 같아야 한다. Cloud SQL API나 콘솔에서 만든 사용자는 `cloudsqlsuperuser` 권한을 받으므로 SQL로 만든다.
 
    ```sql
@@ -67,7 +68,32 @@ DB 역할을 마이그레이션 뒤에 만들었다면 migrate Job을 다시 실
 
 3. 메일 링크의 `#token=`을 읽는 관리자 웹을 배포한다.
 4. Resend 발송기가 포함된 관리자 API 이미지(plasurf-admin-api#89 이후)를 `admin_api_image`에 지정하고 `enable_admin_email = true`로 적용한다. 이전 이미지는 이 설정으로 시작하지 않는다.
-5. 관리자 초대 메일을 한 통 보내 접수와 도착을 확인한다.
+5. 관리자 초대 메일을 한 통 보내 접수와 도착을 확인한다. 관리자 계정이 아직 없는 새 환경에서는 최초 `OWNER` 발급으로 확인한다.
+
+## 최초 OWNER 발급
+
+새 환경의 첫 관리자를 초대한다. 절차와 재실행 기준은 `plasurf-docs`의 `infrastructure/initial-setup.md`를 따른다. 관리자 메일 발송을 켜고 관리자 도메인을 공개한 뒤에 진행한다. 링크를 열 화면이 없으면 비밀번호를 설정할 수 없다.
+
+1. 서비스 책임자가 승인한 이메일을 등록한다. 이메일은 Terraform 입력값, Job 인자, 이슈나 PR에 적지 않는다.
+
+   ```sh
+   read -r EMAIL && printf '%s' "$EMAIL" | gcloud secrets versions add plasurf-admin-first-owner-email --data-file=-; unset EMAIL
+   ```
+
+2. `issue-first-owner` 명령이 포함된 관리자 API 이미지(plasurf-admin-api#93 이후)를 `admin_api_image`에 지정한다. 이전 이미지는 명령을 무시하고 웹 서버를 띄우므로 Job이 시간 제한에 걸려 실패한다.
+3. `enable_first_owner_job = true`와 `first_owner_job_operators`를 적용한다.
+4. 대상 프로젝트와 승인된 수신자를 확인하고 실행한다.
+
+   ```sh
+   gcloud run jobs execute plasurf-first-owner --region asia-northeast3 --wait
+   ```
+
+5. 실패하면 Job 로그에서 원인을 확인한 뒤 다시 실행한다. 자동으로 다시 실행하지 않는다. 이미 보낸 링크가 유효하면 메일을 더 보내지 않고 성공으로 끝난다.
+6. 수신자가 로그인해 관리자 초대 화면을 여는지 확인하고 `enable_first_owner_job = false`로 Job을 지운다. 비밀값 항목은 남는다.
+
+유효한 링크가 있어도 다시 보내야 하면 `first_owner_reissue = true`를 적용해 한 번 실행한 뒤 `false`로 되돌린다. 켜 둔 채 실행하면 그때마다 새 메일을 보낸다. 이메일을 바꾸면 새 버전을 등록하고 `secret_versions`의 `admin-first-owner-email` 번호를 올린다.
+
+운영자는 정해진 내용으로 실행하고 결과를 볼 수만 있으며, 인자와 환경 변수는 바꿀 수 없다. 로그를 읽는 권한(`roles/logging.viewer`)은 이 구성에서 부여하지 않는다.
 
 ## 동의 문서 등록
 
@@ -100,7 +126,7 @@ DB 역할을 마이그레이션 뒤에 만들었다면 migrate Job을 다시 실
 - Cloud SQL은 기본 비활성화다. DB 역할은 위 순서의 SQL로 직접 만든다. 최대 연결 50개 중 회원 API가 인스턴스당 6개로 최대 18개, 관리자 API가 인스턴스당 4개로 최대 8개를 사용한다. SQL 마이그레이션은 로컬 PostgreSQL 18.7에서 V18까지 적용을 확인했으며 Cloud SQL에서는 검증 전이다.
 - media-processor는 기본 비활성화다. 내부 ingress, 인증 필수, 전용 Pub/Sub 푸시 계정, Storage 알림, 원본 2일 삭제 규칙과 업로드 CORS는 정의했다. 인스턴스는 1 vCPU·2GiB로 한 번에 한 건을 처리하고 요청은 75초로 제한한다. CORS는 `PUT`과 `Content-Type`·`x-goog-content-length-range` 헤더만 허용하므로 API가 발급하는 업로드 메서드·헤더와 맞춰야 한다. DB 인증·연결 환경 변수와 Secret Manager, 나머지 버킷의 접근, 재시도 간격·데드레터·알림은 애플리케이션 계약 및 운영 정책 확정 후 추가한다. 코드가 준비되기 전 켜면 실제 처리되지 않는 이벤트가 쌓일 수 있다.
 - 회원 API는 아직 메일을 보낼 수 없어 이메일 가입 인증을 완료할 수 없다. 앱에 Resend 발송기가 추가되면 키와 발송 설정을 연결한다. 관리자 API의 메일 발송은 `enable_admin_email`로 켠다. 꺼져 있으면 초대·비밀번호 재설정 메일은 늘 실패로 기록된다.
-- 최초 `OWNER` 발급 Job, 미디어 처리 외 워커, evidence·audit 버킷, 회원 API의 Resend 연결과 CI/CD는 아직 구현하지 않았다.
+- 미디어 처리 외 워커, evidence·audit 버킷, 회원 API의 Resend 연결과 CI/CD는 아직 구현하지 않았다.
 - 서브넷은 자동 격리 경계가 아니다. API와 워커를 추가할 때 서비스 계정·DB 계정·네트워크 송신 정책을 함께 설정한다.
 
 ## 가비아에서 Cloud DNS로 이전

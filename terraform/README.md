@@ -23,6 +23,7 @@ flowchart LR
     secrets[Secret Manager]
     migrate[migrate\nCloud Run Job]
     consent[동의 문서 등록\nCloud Run Job]
+    owner[최초 OWNER 발급\nCloud Run Job]
     admin
     registry[Artifact Registry\n컨테이너 이미지]
     subgraph vpc[plasurf-vpc]
@@ -41,7 +42,9 @@ flowchart LR
     api -. 동의 문서 읽기 .-> legal[동의 문서 버킷]
     consent -. 동의 문서 읽기 .-> legal
     consent -. Direct VPC egress .-> subnets
+    owner -. Direct VPC egress .-> subnets
     secrets -.-> consent
+    secrets -.-> owner
     secrets -.-> api
     secrets -.-> adminapi
     secrets -.-> migrate
@@ -58,12 +61,13 @@ flowchart LR
 | 비밀값 | Secret Manager 항목과 실행 주체별 읽기 권한. 데이터베이스와 함께 생성하며 값은 직접 등록 | 비활성화 |
 | 마이그레이션 | Flyway를 실행하는 Cloud Run Job과 전용 서비스 계정. 데이터베이스 활성화 필요 | 비활성화 |
 | 관리자 API | Cloud Run 서비스와 전용 서비스 계정. 데이터베이스 활성화 필요 | 비활성화 |
+| 최초 OWNER 발급 | 첫 관리자를 초대하는 수동 실행 Job과 운영자의 실행 권한. 관리자 메일 발송 활성화 필요 | 비활성화 |
 | 관리자 웹 | Cloud Run 서비스와 전용 서비스 계정 | 비활성화 |
 | 관리자 도메인 | 로드밸런서의 `/api` 경로와 관리자 웹 연결, 인증서, 공개 호출 권한. 관리자 웹·API와 회원 웹 로드밸런서 활성화 필요 | 비활성화 |
 | 데이터베이스 | Private Services Access와 Cloud SQL for PostgreSQL 18. 사설 IP, 자동 백업 및 시점 복구 | 비활성화 |
 | 미디어 처리 | 업로드·결과 버킷, Storage 알림, Pub/Sub 인증 푸시, 내부 Cloud Run 서비스. 데이터베이스 활성화 필요 | 비활성화 |
 
-회원 웹 도메인의 DNS는 Terraform 외부에서 설정한다. 관리자 도메인은 관리자 웹이 실제 API와 연결된 뒤 공개한다. 미디어 처리기의 DB 연결·인증은 아직 구현되지 않았으며, 서브넷 자체가 서비스 간 격리를 보장하지 않는다. 최초 `OWNER` 발급 Job, 그 외 워커 및 CI/CD 등도 아직 이 구성에 포함되지 않는다.
+회원 웹 도메인의 DNS는 Terraform 외부에서 설정한다. 관리자 도메인은 관리자 웹이 실제 API와 연결된 뒤 공개한다. 미디어 처리기의 DB 연결·인증은 아직 구현되지 않았으며, 서브넷 자체가 서비스 간 격리를 보장하지 않는다. 그 외 워커 및 CI/CD 등도 아직 이 구성에 포함되지 않는다.
 
 ## 디렉터리와 운영
 
