@@ -97,6 +97,17 @@ resource "google_cloud_run_v2_service" "admin_api" {
     }
   }
 
+  # 이미지와 트래픽은 앱 저장소의 배포 워크플로와 롤백이 바꾼다. gcloud가 남기는 표시도 되돌리지 않는다.
+  lifecycle {
+    ignore_changes = [
+      template[0].containers[0].image,
+      template[0].labels,
+      traffic,
+      client,
+      client_version,
+    ]
+  }
+
   depends_on = [google_secret_manager_secret_iam_member.reader]
 }
 

@@ -123,7 +123,7 @@ variable "dns_existing_records" {
 }
 
 variable "web_image" {
-  description = "회원 웹 컨테이너 이미지 URI"
+  description = "회원 웹 서비스를 처음 만들 때 쓸 이미지 URI. 이후에는 앱 저장소가 배포한다."
   type        = string
   default     = ""
   validation {
@@ -133,7 +133,7 @@ variable "web_image" {
 }
 
 variable "admin_web_image" {
-  description = "관리자 웹 컨테이너 이미지 URI"
+  description = "관리자 웹 서비스를 처음 만들 때 쓸 이미지 URI. 이후에는 앱 저장소가 배포한다."
   type        = string
   default     = ""
   validation {
@@ -279,7 +279,7 @@ variable "enable_api" {
 }
 
 variable "api_image" {
-  description = "회원 API 컨테이너 이미지 URI"
+  description = "회원 API 서비스를 처음 만들 때 쓸 이미지 URI. 이후에는 앱 저장소가 배포한다."
   type        = string
   default     = ""
   validation {
@@ -365,7 +365,7 @@ variable "first_owner_job_operators" {
 }
 
 variable "admin_api_image" {
-  description = "관리자 API 컨테이너 이미지 URI"
+  description = "관리자 API 서비스를 처음 만들 때와 최초 OWNER 발급 Job에 쓸 이미지 URI. 이후 서비스는 앱 저장소가 배포한다."
   type        = string
   default     = ""
   validation {

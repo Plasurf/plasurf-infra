@@ -6,6 +6,7 @@
 
 - `main.tf`: 필요한 API와 컨테이너 이미지 저장소
 - `github.tf`: GitHub Actions 인증 연결과 이미지 업로드 권한
+- `deploy.tf`: 앱별 배포 계정과 권한
 - `network.tf`: 단일 VPC, 회원·관리자·작업자·미디어용 서브넷 및 Cloud SQL 사설 연결
 - `database.tf`: PostgreSQL 18, Enterprise, 내부 IP, 자동 백업과 시점 복구
 - `dns.tf`: Cloud DNS 공개 영역, 기존 레코드와 선택적인 회원 웹·API·관리자 A 레코드
@@ -51,6 +52,18 @@
 
 마이그레이션 이미지의 태그는 `migrations/Dockerfile`이나 `migrations/sql/`을 마지막으로 바꾼 커밋이다. 같은 태그가 있으면 다시 만들지 않는다. 태그는 옮길 수 있으므로 `migrate_image`에는 결과 요약의 digest를 `.../migrate@sha256:...` 형식으로 지정한다.
 
+## 앱 배포 계정
+
+`enable_github_actions`와 앱의 `enable_*`를 함께 켜면 그 앱의 배포 계정이 생긴다. 계정은 자기 서비스를 바꾸고, 그 서비스의 실행 계정을 지정하고, 이미지를 읽을 수만 있다. 이미지 업로드 계정과는 별개다.
+
+1. 앱 저장소에 `production` 환경을 만들고 필수 승인자와 `v*` 태그 제한을 **먼저** 설정한다. GCP는 작업이 `production` 환경에서 실행됐는지만 확인한다. 이 설정이 없으면 승인 없이 배포할 수 있다.
+2. 앱을 켜서 적용하고 `terraform output github_deploy_accounts`의 값을 그 저장소의 `production` 환경 비밀값 `GCP_DEPLOY_ACCOUNT`로 등록한다.
+3. 첫 배포 뒤 `terraform plan`에 그 서비스의 변경이 나오지 않는지 확인한다.
+
+`web_image`, `admin_web_image`, `api_image`, `admin_api_image`는 서비스를 처음 만들 때만 쓴다. 이후 이미지와 트래픽은 앱 저장소의 배포와 롤백이 바꾸며 Terraform은 되돌리지 않는다. 롤백으로 트래픽을 이전 리비전에 고정한 동안에는 Terraform으로 바꾼 설정도 새 리비전에만 들어가고 트래픽을 받지 않는다.
+
+API의 배포에서 마이그레이션을 실행하는 권한은 아직 없다.
+
 ## API까지 켜는 순서
 
 비밀값 버전이 없으면 Job과 서비스를 만들 수 없으므로 나눠 적용한다.
@@ -89,7 +102,7 @@ DB 역할을 마이그레이션 뒤에 만들었다면 migrate Job을 다시 실
    ```
 
 3. 메일 링크의 `#token=`을 읽는 관리자 웹을 배포한다.
-4. Resend 발송기가 포함된 관리자 API 이미지(plasurf-admin-api#89 이후)를 `admin_api_image`에 지정하고 `enable_admin_email = true`로 적용한다. 이전 이미지는 이 설정으로 시작하지 않는다.
+4. Resend 발송기가 포함된 관리자 API 이미지(plasurf-admin-api#89 이후)가 배포돼 있는지 확인하고 `enable_admin_email = true`로 적용한다. 서비스를 이미 만들었다면 `admin_api_image`를 바꿔도 이미지가 바뀌지 않는다. 이전 이미지는 이 설정으로 시작하지 않는다.
 5. 관리자 초대 메일을 한 통 보내 접수와 도착을 확인한다. 관리자 계정이 아직 없는 새 환경에서는 최초 `OWNER` 발급으로 확인한다.
 
 ## 최초 OWNER 발급
@@ -102,7 +115,7 @@ DB 역할을 마이그레이션 뒤에 만들었다면 migrate Job을 다시 실
    read -r EMAIL && printf '%s' "$EMAIL" | gcloud secrets versions add plasurf-admin-first-owner-email --data-file=-; unset EMAIL
    ```
 
-2. `issue-first-owner` 명령이 포함된 관리자 API 이미지(plasurf-admin-api#93 이후)를 `admin_api_image`에 지정한다. 이전 이미지는 명령을 무시하고 웹 서버를 띄우므로 Job이 시간 제한에 걸려 실패한다.
+2. `issue-first-owner` 명령이 포함된 관리자 API 이미지(plasurf-admin-api#93 이후)를 `admin_api_image`에 지정한다. 서비스에 배포된 것과 같은 digest를 쓴다. 이전 이미지는 명령을 무시하고 웹 서버를 띄우므로 Job이 시간 제한에 걸려 실패한다.
 3. `enable_first_owner_job = true`와 `first_owner_job_operators`를 적용한다.
 4. 대상 프로젝트와 승인된 수신자를 확인하고 실행한다.
 
@@ -149,7 +162,7 @@ DB 역할을 마이그레이션 뒤에 만들었다면 migrate Job을 다시 실
 - Cloud SQL은 기본 비활성화다. DB 역할은 위 순서의 SQL로 직접 만든다. 최대 연결 50개 중 회원 API가 인스턴스당 6개로 최대 18개, 관리자 API가 인스턴스당 4개로 최대 8개를 사용한다. SQL 마이그레이션은 로컬 PostgreSQL 18.7에서 V18까지 적용을 확인했으며 Cloud SQL에서는 검증 전이다.
 - media-processor는 기본 비활성화다. 내부 ingress, 인증 필수, 전용 Pub/Sub 푸시 계정, Storage 알림, 원본 2일 삭제 규칙과 업로드 CORS는 정의했다. 인스턴스는 1 vCPU·2GiB로 한 번에 한 건을 처리하고 요청은 75초로 제한한다. CORS는 `PUT`과 `Content-Type`·`x-goog-content-length-range` 헤더만 허용하므로 API가 발급하는 업로드 메서드·헤더와 맞춰야 한다. DB 인증·연결 환경 변수와 Secret Manager, 나머지 버킷의 접근, 재시도 간격·데드레터·알림은 애플리케이션 계약 및 운영 정책 확정 후 추가한다. 코드가 준비되기 전 켜면 실제 처리되지 않는 이벤트가 쌓일 수 있다.
 - 회원 API는 아직 메일을 보낼 수 없어 이메일 가입 인증을 완료할 수 없다. 앱에 Resend 발송기가 추가되면 키와 발송 설정을 연결한다. 관리자 API의 메일 발송은 `enable_admin_email`로 켠다. 꺼져 있으면 초대·비밀번호 재설정 메일은 늘 실패로 기록된다.
-- 미디어 처리 외 워커, evidence·audit 버킷, 회원 API의 Resend 연결, 앱 배포 자동화는 아직 구현하지 않았다.
+- 미디어 처리 외 워커, evidence·audit 버킷, 회원 API의 Resend 연결, API 배포의 마이그레이션 실행은 아직 구현하지 않았다.
 - 서브넷은 자동 격리 경계가 아니다. API와 워커를 추가할 때 서비스 계정·DB 계정·네트워크 송신 정책을 함께 설정한다.
 
 ## 가비아에서 Cloud DNS로 이전
