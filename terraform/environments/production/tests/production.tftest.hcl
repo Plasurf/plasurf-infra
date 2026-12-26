@@ -68,7 +68,7 @@ run "api_without_oauth" {
     error_message = "소셜 비밀이 연결됨"
   }
   assert {
-    condition     = length(google_cloud_run_v2_service_iam_member.api_public) == 0
+    condition     = !google_cloud_run_v2_service.api[0].invoker_iam_disabled
     error_message = "공개 호출 허용"
   }
 }
@@ -118,7 +118,7 @@ run "admin_api_only" {
     error_message = "관리자 비밀값 권한 범위"
   }
   assert {
-    condition     = length(google_cloud_run_v2_service_iam_member.admin_api_public) == 0 && google_cloud_run_v2_service.admin_api[0].ingress == "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER"
+    condition     = !google_cloud_run_v2_service.admin_api[0].invoker_iam_disabled && google_cloud_run_v2_service.admin_api[0].ingress == "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER"
     error_message = "관리자 API 공개"
   }
 }
@@ -131,7 +131,7 @@ run "admin_web_stays_private" {
     enable_web_load_balancer = true
   }
   assert {
-    condition     = length(google_cloud_run_v2_service_iam_member.admin_web_public) == 0 && length(google_compute_url_map.web[0].host_rule) == 0 && length(google_logging_project_exclusion.admin_link_token) == 1
+    condition     = !google_cloud_run_v2_service.web["admin"].invoker_iam_disabled && length(google_compute_url_map.web[0].host_rule) == 0 && length(google_logging_project_exclusion.admin_link_token) == 1
     error_message = "관리자 웹 공개"
   }
 }
@@ -342,6 +342,21 @@ run "reject_public_first_owner_operator" {
   expect_failures = [var.first_owner_job_operators]
 }
 
+run "media_stays_private" {
+  command = plan
+  variables {
+    enable_database        = true
+    enable_media_processor = true
+    media_processor_image  = "media:1"
+    uploads_bucket_name    = "uploads-x"
+    media_bucket_name      = "media-x"
+  }
+  assert {
+    condition     = google_cloud_run_v2_service.media[0].invoker_iam_disabled != true && google_cloud_run_v2_service.media[0].ingress == "INGRESS_TRAFFIC_INTERNAL_ONLY"
+    error_message = "미디어 서비스 공개"
+  }
+}
+
 run "full" {
   command = apply
   variables {
@@ -415,5 +430,9 @@ run "full" {
   assert {
     condition     = jsonencode({ for e in google_cloud_run_v2_job.first_owner[0].template[0].template[0].containers[0].env : e.name => length(e.value_source) > 0 ? "${e.value_source[0].secret_key_ref[0].secret}:${e.value_source[0].secret_key_ref[0].version}" : e.value }) == jsonencode({ ADMIN_ALLOWED_ORIGIN = "https://admin.plasurf.com", ADMIN_FIRST_OWNER_EMAIL = "plasurf-admin-first-owner-email:1", ADMIN_MAIL_SENDER = "resend", ADMIN_RESEND_API_KEY = "plasurf-admin-resend-api-key:1", DB_PASSWORD = "plasurf-db-password-admin:1", DB_R2DBC_URL = "r2dbc:postgresql://10.0.0.3:5432/plasurf?sslMode=require", DB_USERNAME = "plasurf_admin" })
     error_message = "최초 OWNER Job 환경 변수"
+  }
+  assert {
+    condition     = alltrue([for service in concat(values(google_cloud_run_v2_service.web), google_cloud_run_v2_service.api, google_cloud_run_v2_service.admin_api) : service.invoker_iam_disabled && service.ingress == "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER"]) && length(google_cloud_run_v2_service.web) == 2
+    error_message = "공개 서비스 호출 설정"
   }
 }

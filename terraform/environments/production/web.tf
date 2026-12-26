@@ -21,6 +21,9 @@ resource "google_cloud_run_v2_service" "web" {
   ingress             = "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER"
   deletion_protection = true
 
+  # 도메인을 공개할 때만 익명 호출을 허용한다. 조직 정책이 allUsers 권한을 막으므로 호출 권한 검사를 끈다.
+  invoker_iam_disabled = each.key == "web" ? var.enable_web_load_balancer : var.enable_admin_load_balancer
+
   template {
     service_account = google_service_account.web[each.key].email
 
@@ -35,14 +38,4 @@ resource "google_cloud_run_v2_service" "web" {
   }
 
   depends_on = [google_project_service.api]
-}
-
-# 회원 웹의 익명 호출을 허용한다. 관리자 웹은 enable_admin_load_balancer를 켤 때 함께 허용한다.
-resource "google_cloud_run_v2_service_iam_member" "web_public" {
-  count    = var.enable_web_load_balancer ? 1 : 0
-  project  = var.project_id
-  location = var.region
-  name     = google_cloud_run_v2_service.web["web"].name
-  role     = "roles/run.invoker"
-  member   = "allUsers"
 }

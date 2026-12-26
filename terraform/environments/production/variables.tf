@@ -22,7 +22,7 @@ variable "enable_web" {
 }
 
 variable "enable_admin_web" {
-  description = "관리자 웹 Cloud Run 서비스 생성 여부. enable_admin_load_balancer를 켜기 전에는 호출 권한을 부여하지 않는다."
+  description = "관리자 웹 Cloud Run 서비스 생성 여부. enable_admin_load_balancer를 켜기 전에는 익명 호출을 허용하지 않는다."
   type        = bool
   default     = false
 }
