@@ -1,6 +1,6 @@
 # Plasurf 인프라와 작업
 
-Terraform, PostgreSQL 마이그레이션, Cloud Run Job 워커를 함께 관리하는 프로젝트다. Terraform 운영 구성의 초안을 작성했으며, 실제 GCP 리소스는 생성하지 않았다. 상세한 범위와 적용 전제는 [Terraform 안내](terraform/environments/production/README.md)를 따른다.
+Terraform, PostgreSQL 마이그레이션, Cloud Run Job 워커를 함께 관리하는 프로젝트다. Terraform 운영 구성의 초안을 작성했으며, 실제 GCP 리소스는 생성하지 않았다. 상세한 범위와 적용 전제는 [Terraform 안내](terraform/environments/production/README.md)를 따른다. 전체 구조는 [인프라 구성도](terraform/README.md#인프라-구성)에서 볼 수 있다.
 
 ```text
 .github/workflows/          PR마다 실행하는 검사
