@@ -144,7 +144,7 @@ run "admin_api_only" {
     enable_admin_api = true
   }
   assert {
-    condition     = join(",", keys(google_secret_manager_secret_iam_member.reader)) == "admin-login-throttle-hmac-key admin_api,admin-password-reset-hmac-key admin_api,admin-resend-api-key admin_api,db-password-admin admin_api"
+    condition     = join(",", keys(google_secret_manager_secret_iam_member.reader)) == "admin-login-throttle-hmac-key admin_api,admin-password-reset-hmac-key admin_api,admin-resend-api-key admin_api,admin-sgis-consumer-key admin_api,admin-sgis-consumer-secret admin_api,admin-storage-hmac-access-id admin_api,admin-storage-hmac-secret admin_api,db-password-admin admin_api"
     error_message = "관리자 비밀값 권한 범위"
   }
   assert {
@@ -396,15 +396,88 @@ run "storage_signer" {
     uploads_bucket_name    = "uploads-x"
     media_bucket_name      = "media-x"
     enable_api             = true
+    enable_admin_api       = true
   }
   assert {
-    condition     = google_storage_bucket_iam_member.signer_read_media[0].bucket == "media-x" && google_storage_bucket_iam_member.signer_read_media[0].role == "roles/storage.objectViewer" && google_storage_bucket_iam_member.signer_create_uploads[0].bucket == "uploads-x" && google_storage_bucket_iam_member.signer_create_uploads[0].role == "roles/storage.objectCreator"
+    condition     = { for api, a in google_service_account.storage_signer : api => a.account_id } == { member = "plasurf-storage-signer", admin = "plasurf-admin-storage-signer" }
+    error_message = "API별 서명 계정"
+  }
+  assert {
+    condition     = length(google_storage_bucket_iam_member.signer_read_media) == 2 && alltrue([for m in google_storage_bucket_iam_member.signer_read_media : m.bucket == "media-x" && m.role == "roles/storage.objectViewer"]) && length(google_storage_bucket_iam_member.signer_create_uploads) == 2 && alltrue([for m in google_storage_bucket_iam_member.signer_create_uploads : m.bucket == "uploads-x" && m.role == "roles/storage.objectCreator"])
     error_message = "서명 계정 권한"
   }
   assert {
-    condition     = jsonencode({ for e in google_cloud_run_v2_service.api[0].template[0].containers[0].env : e.name => e.value if startswith(e.name, "PLASURF_STORAGE_") }) == jsonencode({ PLASURF_STORAGE_MEDIA_BUCKET = "media-x", PLASURF_STORAGE_UPLOADS_BUCKET = "uploads-x" })
+    condition     = jsonencode(merge({ for e in google_cloud_run_v2_service.api[0].template[0].containers[0].env : e.name => e.value if startswith(e.name, "PLASURF_STORAGE_") }, { for e in google_cloud_run_v2_service.admin_api[0].template[0].containers[0].env : e.name => e.value if startswith(e.name, "ADMIN_STORAGE_") })) == jsonencode({ ADMIN_STORAGE_MEDIA_BUCKET = "media-x", ADMIN_STORAGE_UPLOADS_BUCKET = "uploads-x", PLASURF_STORAGE_MEDIA_BUCKET = "media-x", PLASURF_STORAGE_UPLOADS_BUCKET = "uploads-x" })
     error_message = "키 등록 전에 연결되거나 버킷 이름이 다름"
   }
+}
+
+run "admin_api_storage_signing" {
+  command = plan
+  variables {
+    enable_database                  = true
+    enable_media_processor           = true
+    media_processor_image            = "media:1"
+    uploads_bucket_name              = "uploads-x"
+    media_bucket_name                = "media-x"
+    enable_api                       = true
+    enable_admin_api                 = true
+    enable_admin_api_storage_signing = true
+    secret_versions                  = { "admin-storage-hmac-access-id" = "2", "admin-storage-hmac-secret" = "3" }
+  }
+  assert {
+    condition     = jsonencode({ for e in google_cloud_run_v2_service.admin_api[0].template[0].containers[0].env : e.name => [e.value_source[0].secret_key_ref[0].secret, e.value_source[0].secret_key_ref[0].version] if startswith(e.name, "ADMIN_STORAGE_HMAC_") }) == jsonencode({ ADMIN_STORAGE_HMAC_ACCESS_ID = ["plasurf-admin-storage-hmac-access-id", "2"], ADMIN_STORAGE_HMAC_SECRET = ["plasurf-admin-storage-hmac-secret", "3"] })
+    error_message = "관리자 서명 키 연결"
+  }
+  assert {
+    condition     = sort([for k in keys(google_secret_manager_secret_iam_member.reader) : k if strcontains(k, "storage-hmac")]) == tolist(["admin-storage-hmac-access-id admin_api", "admin-storage-hmac-secret admin_api", "member-storage-hmac-access-id api", "member-storage-hmac-secret api"])
+    error_message = "다른 API의 서명 키를 읽음"
+  }
+  assert {
+    condition     = length([for e in google_cloud_run_v2_service.api[0].template[0].containers[0].env : e if startswith(e.name, "PLASURF_STORAGE_HMAC_")]) == 0
+    error_message = "회원 API까지 연결됨"
+  }
+}
+
+run "admin_sgis" {
+  command = plan
+  variables {
+    enable_database   = true
+    enable_admin_api  = true
+    enable_admin_sgis = true
+  }
+  assert {
+    condition     = jsonencode({ for e in google_cloud_run_v2_service.admin_api[0].template[0].containers[0].env : e.name => e.value_source[0].secret_key_ref[0].secret if startswith(e.name, "ADMIN_SGIS_") }) == jsonencode({ ADMIN_SGIS_CONSUMER_KEY = "plasurf-admin-sgis-consumer-key", ADMIN_SGIS_CONSUMER_SECRET = "plasurf-admin-sgis-consumer-secret" })
+    error_message = "SGIS 인증 정보 연결"
+  }
+}
+
+run "admin_api_without_integrations" {
+  command = plan
+  variables {
+    enable_database  = true
+    enable_admin_api = true
+  }
+  assert {
+    condition     = length(google_service_account.storage_signer) == 0 && length([for e in google_cloud_run_v2_service.admin_api[0].template[0].containers[0].env : e if startswith(e.name, "ADMIN_STORAGE_") || startswith(e.name, "ADMIN_SGIS_")]) == 0
+    error_message = "켜지 않은 설정이 연결됨"
+  }
+}
+
+run "reject_admin_signing_without_media" {
+  command = plan
+  variables {
+    enable_database                  = true
+    enable_admin_api                 = true
+    enable_admin_api_storage_signing = true
+  }
+  expect_failures = [var.enable_admin_api_storage_signing]
+}
+
+run "reject_sgis_without_admin_api" {
+  command = plan
+  variables { enable_admin_sgis = true }
+  expect_failures = [var.enable_admin_sgis]
 }
 
 run "api_storage_signing" {

@@ -19,6 +19,10 @@ locals {
     "admin-login-throttle-hmac-key"   = ["admin_api"]
     "admin-password-reset-hmac-key"   = ["admin_api"]
     "admin-resend-api-key"            = ["admin_api", "first_owner"]
+    "admin-storage-hmac-access-id"    = ["admin_api"]
+    "admin-storage-hmac-secret"       = ["admin_api"]
+    "admin-sgis-consumer-key"         = ["admin_api"]
+    "admin-sgis-consumer-secret"      = ["admin_api"]
     "admin-first-owner-email"         = ["first_owner"]
   }
 

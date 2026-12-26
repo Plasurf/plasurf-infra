@@ -10,6 +10,10 @@ locals {
     },
     # 발송기를 지정하지 않으면 메일 발송은 늘 실패로 기록된다.
     var.enable_admin_email ? { ADMIN_MAIL_SENDER = "resend" } : {},
+    var.enable_media_processor ? {
+      ADMIN_STORAGE_MEDIA_BUCKET   = google_storage_bucket.media[0].name
+      ADMIN_STORAGE_UPLOADS_BUCKET = google_storage_bucket.uploads[0].name
+    } : {},
   )
 
   admin_api_secret_env = merge({
@@ -18,6 +22,15 @@ locals {
     ADMIN_PASSWORD_RESET_HMAC_KEY = "admin-password-reset-hmac-key"
     },
     var.enable_admin_email ? { ADMIN_RESEND_API_KEY = "admin-resend-api-key" } : {},
+    var.enable_admin_api_storage_signing ? {
+      ADMIN_STORAGE_HMAC_ACCESS_ID = "admin-storage-hmac-access-id"
+      ADMIN_STORAGE_HMAC_SECRET    = "admin-storage-hmac-secret"
+    } : {},
+    # 장소의 행정구역을 조회하는 SGIS 인증 정보
+    var.enable_admin_sgis ? {
+      ADMIN_SGIS_CONSUMER_KEY    = "admin-sgis-consumer-key"
+      ADMIN_SGIS_CONSUMER_SECRET = "admin-sgis-consumer-secret"
+    } : {},
   )
 }
 

@@ -18,7 +18,7 @@
 - `consent.tf`: 동의 문서 등록 Job과 운영자의 실행 권한
 - `admin_api.tf`: 관리자 API Cloud Run 서비스와 관리자 링크 토큰의 로그 제외
 - `first_owner.tf`: 최초 `OWNER` 발급 Job과 운영자의 실행 권한
-- `storage_signer.tf`: 회원 API의 사진 서명 URL 전용 계정과 버킷 권한
+- `storage_signer.tf`: 회원 API와 관리자 API의 사진 서명 URL 전용 계정과 버킷 권한
 - `media.tf`: 내부 Cloud Run 서비스, Storage 알림과 인증된 Pub/Sub 푸시
 - `variables.tf`, `outputs.tf`: 운영 입력과 주요 결과
 
@@ -90,7 +90,7 @@ DB를 바꿀 때마다 아래 순서로 실행한다.
 직접 등록할 비밀값과 DB 역할이 있어야 Job과 서비스가 동작하므로 나눠 적용한다.
 
 1. `enable_database = true`로 Cloud SQL과 비밀값 항목을 만든다. 내부에서만 쓰는 10개(`db-password-*`, 토큰 서명 키, 이메일 코드·로그인 제한·비밀번호 재설정 HMAC 키)는 무작위 값까지 등록된다.
-2. 나머지 항목은 필요할 때 첫 버전을 직접 등록한다. 소셜 로그인 비밀은 해당 클라이언트 ID를 입력할 때만 필요하다. `member-storage-hmac-*`는 [사진 서명](#회원-api의-사진-서명)을 켜기 전에 등록한다. `admin-resend-api-key`는 [관리자 메일 발송](#관리자-메일-발송)을 켜기 전에, `admin-first-owner-email`은 [최초 OWNER 발급](#최초-owner-발급) 전에 등록하고, `member-resend-api-key`는 아직 서비스에 연결하지 않는다.
+2. 나머지 항목은 필요할 때 첫 버전을 직접 등록한다. 소셜 로그인 비밀은 해당 클라이언트 ID를 입력할 때만 필요하다. `member-storage-hmac-*`와 `admin-storage-hmac-*`는 [사진 서명](#사진-서명), `admin-sgis-consumer-*`는 [SGIS 연결](#sgis-연결)을 켜기 전에 등록한다. `admin-resend-api-key`는 [관리자 메일 발송](#관리자-메일-발송)을 켜기 전에, `admin-first-owner-email`은 [최초 OWNER 발급](#최초-owner-발급) 전에 등록하고, `member-resend-api-key`는 아직 서비스에 연결하지 않는다.
 3. DB의 `postgres` 계정으로 접속해 역할을 만든다. 비밀번호는 Secret Manager의 `plasurf-db-password-*`에 등록된 값을 사용한다. Cloud SQL API나 콘솔에서 만든 사용자는 `cloudsqlsuperuser` 권한을 받으므로 SQL로 만든다.
 
    ```sql
@@ -123,25 +123,41 @@ Terraform이 만든 값은 두 단계로 바꾼다. 새 값을 만드는 것만�
 
 `plan`에는 버전 교체(1개 추가, 1개 삭제)로 표시되지만 Secret Manager의 이전 버전은 지우지 않는다. 새 값으로 동작하는 것을 확인한 뒤 Secret Manager에서 사용 중지한다.
 
-## 회원 API의 사진 서명
+## 사진 서명
 
-사진 버킷은 비공개라 회원 API가 5분짜리 서명 URL을 만들어 준다. 서명 키는 `media` 읽기와 `uploads` 생성만 할 수 있는 전용 계정에 발급한다.
+사진 버킷은 비공개라 회원 API와 관리자 API가 서명 URL을 만들어 준다. 서명 키는 `media` 읽기와 `uploads` 생성만 할 수 있는 전용 계정에 발급한다. 두 API는 계정과 키를 따로 쓰므로 아래 순서를 API마다 진행한다.
 
-1. `enable_media_processor = true`로 적용한다. 버킷, 서명 계정과 권한이 생기고, 회원 API가 켜져 있으면 버킷 이름도 연결된다.
-2. 이 폴더에서 bash로 키를 만들어 바로 등록한다. 키는 화면에 표시되지 않으며, 만든 뒤에는 다시 볼 수 없다. `PROJECT_ID`는 환경에 맞게 바꾼다.
+1. `enable_media_processor = true`로 적용한다. 버킷, 서명 계정과 권한이 생기고, 켜져 있는 API에 버킷 이름도 연결된다.
+2. 이 폴더에서 bash로 키를 만들어 바로 등록한다. 키는 화면에 표시되지 않으며, 만든 뒤에는 다시 볼 수 없다. `PROJECT_ID`는 환경에 맞게 바꾸고, `API`는 회원 API면 `member`, 관리자 API면 `admin`으로 지정한다.
 
    ```bash
-   set -o pipefail
-   KEY=$(gcloud storage hmac create "$(terraform output -raw storage_signer_account)" --project=PROJECT_ID --format=json) &&
-     jq -j '.metadata.accessId' <<<"$KEY" | gcloud secrets versions add plasurf-member-storage-hmac-access-id --project=PROJECT_ID --data-file=- &&
-     jq -j '.secret' <<<"$KEY" | gcloud secrets versions add plasurf-member-storage-hmac-secret --project=PROJECT_ID --data-file=-
+   set -o pipefail; API=member
+   SIGNER=$(terraform output -json storage_signer_accounts | jq -er ".$API") &&
+     KEY=$(gcloud storage hmac create "$SIGNER" --project=PROJECT_ID --format=json) &&
+     jq -j '.metadata.accessId' <<<"$KEY" | gcloud secrets versions add "plasurf-$API-storage-hmac-access-id" --project=PROJECT_ID --data-file=- &&
+     jq -j '.secret' <<<"$KEY" | gcloud secrets versions add "plasurf-$API-storage-hmac-secret" --project=PROJECT_ID --data-file=-
    unset KEY
    ```
 
-3. `enable_api_storage_signing = true`로 적용한다. 등록하지 않고 켜면 새 리비전을 만들지 못한다.
-4. 서명 기능이 포함된 회원 API를 배포하고 장소 사진이 열리는지 확인한다.
+3. 회원 API는 `enable_api_storage_signing`, 관리자 API는 `enable_admin_api_storage_signing`을 켜서 적용한다. 등록하지 않고 켜면 새 리비전을 만들지 못한다.
+4. 서명 기능이 포함된 API를 배포하고 장소 사진이 열리는지 확인한다. 관리자 API는 업로드도 확인한다.
 
 키를 교체할 때는 새 키로 두 항목에 새 버전을 등록하고 `secret_versions`의 두 번호를 함께 바꿔 적용한다. 모든 요청이 새 리비전으로 옮겨지고 5분이 지난 뒤 `gcloud storage hmac update ACCESS_ID --deactivate`로 옛 키를 끄고, 문제가 없으면 삭제한다. 먼저 끄면 이미 발급한 URL이 열리지 않는다.
+
+## SGIS 연결
+
+관리자 API가 장소의 행정구역을 조회할 때 쓰는 인증 정보다.
+
+1. SGIS 개발자 사이트에서 운영용 서비스를 등록하고 서비스 ID와 보안 키를 받는다.
+2. 두 값을 차례로 입력해 등록한다. 입력한 값은 화면에 표시되지 않는다. `PROJECT_ID`는 환경에 맞게 바꾼다.
+
+   ```bash
+   read -rs V && printf '%s' "$V" | gcloud secrets versions add plasurf-admin-sgis-consumer-key --project=PROJECT_ID --data-file=-; unset V
+   read -rs V && printf '%s' "$V" | gcloud secrets versions add plasurf-admin-sgis-consumer-secret --project=PROJECT_ID --data-file=-; unset V
+   ```
+
+3. `enable_admin_sgis = true`로 적용한다. 등록하지 않고 켜면 새 리비전을 만들지 못한다.
+4. SGIS 조회가 포함된 관리자 API를 배포하고, 장소를 등록해 행정구역이 채워지는지 확인한다.
 
 ## 관리자 메일 발송
 
