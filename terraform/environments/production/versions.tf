@@ -1,5 +1,6 @@
 terraform {
-  required_version = ">= 1.9.0, < 2.0.0"
+  # 쓰기 전용 속성으로 비밀값을 상태에 남기지 않으려면 1.11 이상이 필요하다.
+  required_version = ">= 1.11.0, < 2.0.0"
 
   required_providers {
     google-beta = {
@@ -9,6 +10,10 @@ terraform {
     google = {
       source  = "hashicorp/google"
       version = "~> 7.0"
+    }
+    random = {
+      source  = "hashicorp/random"
+      version = "~> 3.7"
     }
   }
 

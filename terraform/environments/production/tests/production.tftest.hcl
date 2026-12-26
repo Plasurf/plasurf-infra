@@ -31,7 +31,7 @@ variables {
 run "defaults_off" {
   command = plan
   assert {
-    condition     = length(google_secret_manager_secret.app) == 0 && length(google_cloud_run_v2_service.api) == 0 && length(google_cloud_run_v2_job.migrate) == 0 && length(google_cloud_run_v2_job.consent) == 0 && length(google_cloud_run_v2_job.first_owner) == 0 && length(google_iam_workload_identity_pool.github) == 0 && length(google_service_account.image_push) == 0
+    condition     = length(google_secret_manager_secret.app) == 0 && length(google_secret_manager_secret_version.generated) == 0 && length(google_cloud_run_v2_service.api) == 0 && length(google_cloud_run_v2_job.migrate) == 0 && length(google_cloud_run_v2_job.consent) == 0 && length(google_cloud_run_v2_job.first_owner) == 0 && length(google_iam_workload_identity_pool.github) == 0 && length(google_service_account.image_push) == 0
     error_message = "기본값에서 생성됨"
   }
 }
@@ -449,6 +449,45 @@ run "reject_signing_without_media" {
     enable_api_storage_signing = true
   }
   expect_failures = [var.enable_api_storage_signing]
+}
+
+run "generated_secrets" {
+  command = plan
+  variables {
+    enable_database    = true
+    secret_generations = { "db-password-member" = 2 }
+  }
+  assert {
+    condition     = join(",", keys(google_secret_manager_secret_version.generated)) == "admin-login-throttle-hmac-key,admin-password-reset-hmac-key,db-password-admin,db-password-consent,db-password-member,db-password-migrate,member-access-token-signing-key,member-email-code-hmac-key,member-login-throttle-hmac-key,member-password-reset-hmac-key"
+    error_message = "자동으로 만드는 비밀값 목록"
+  }
+  assert {
+    condition     = [for name in ["db-password-member", "db-password-admin"] : google_secret_manager_secret_version.generated[name].secret_data_wo_version] == [2, 1]
+    error_message = "지정한 항목만 새로 만들어야 함"
+  }
+  assert {
+    condition     = alltrue([for v in google_secret_manager_secret_version.generated : v.secret_data == null && v.deletion_policy == "ABANDON"])
+    error_message = "값이 상태에 남거나 이전 버전을 지움"
+  }
+}
+
+run "generation_keeps_used_version" {
+  command = plan
+  variables {
+    enable_database    = true
+    enable_api         = true
+    secret_generations = { "db-password-member" = 2 }
+  }
+  assert {
+    condition     = one([for e in google_cloud_run_v2_service.api[0].template[0].containers[0].env : e.value_source[0].secret_key_ref[0].version if e.name == "DB_PASSWORD"]) == "1"
+    error_message = "새 값을 만들자마자 서비스가 바뀜"
+  }
+}
+
+run "reject_generation_of_external_secret" {
+  command = plan
+  variables { secret_generations = { "admin-resend-api-key" = 2 } }
+  expect_failures = [var.secret_generations]
 }
 
 run "full" {

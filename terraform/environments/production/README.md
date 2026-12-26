@@ -87,11 +87,11 @@ DB를 바꿀 때마다 아래 순서로 실행한다.
 
 ## API까지 켜는 순서
 
-비밀값 버전이 없으면 Job과 서비스를 만들 수 없으므로 나눠 적용한다.
+직접 등록할 비밀값과 DB 역할이 있어야 Job과 서비스가 동작하므로 나눠 적용한다.
 
-1. `enable_database = true`로 Cloud SQL과 비밀값 항목을 만든다.
-2. 비밀값마다 첫 버전을 등록한다. `db-password-*`에는 영문과 숫자로 만든 서로 다른 값, 서명 키와 HMAC 키에는 서로 다른 32바이트 이상 무작위 값을 사용한다. 소셜 로그인 비밀은 해당 클라이언트 ID를 입력할 때만 필요하다. `member-storage-hmac-*`는 [사진 서명](#회원-api의-사진-서명)을 켜기 전에 등록한다. `admin-resend-api-key`는 [관리자 메일 발송](#관리자-메일-발송)을 켜기 전에, `admin-first-owner-email`은 [최초 OWNER 발급](#최초-owner-발급) 전에 등록하고, `member-resend-api-key`는 아직 서비스에 연결하지 않는다.
-3. DB의 `postgres` 계정으로 접속해 역할을 만든다. 비밀번호는 2번에서 등록한 값과 같아야 한다. Cloud SQL API나 콘솔에서 만든 사용자는 `cloudsqlsuperuser` 권한을 받으므로 SQL로 만든다.
+1. `enable_database = true`로 Cloud SQL과 비밀값 항목을 만든다. 내부에서만 쓰는 10개(`db-password-*`, 토큰 서명 키, 이메일 코드·로그인 제한·비밀번호 재설정 HMAC 키)는 무작위 값까지 등록된다.
+2. 나머지 항목은 필요할 때 첫 버전을 직접 등록한다. 소셜 로그인 비밀은 해당 클라이언트 ID를 입력할 때만 필요하다. `member-storage-hmac-*`는 [사진 서명](#회원-api의-사진-서명)을 켜기 전에 등록한다. `admin-resend-api-key`는 [관리자 메일 발송](#관리자-메일-발송)을 켜기 전에, `admin-first-owner-email`은 [최초 OWNER 발급](#최초-owner-발급) 전에 등록하고, `member-resend-api-key`는 아직 서비스에 연결하지 않는다.
+3. DB의 `postgres` 계정으로 접속해 역할을 만든다. 비밀번호는 Secret Manager의 `plasurf-db-password-*`에 등록된 값을 사용한다. Cloud SQL API나 콘솔에서 만든 사용자는 `cloudsqlsuperuser` 권한을 받으므로 SQL로 만든다.
 
    ```sql
    CREATE ROLE plasurf_migrate LOGIN PASSWORD 'MIGRATE_PASSWORD';
@@ -111,7 +111,17 @@ DB를 바꿀 때마다 아래 순서로 실행한다.
 
 DB 역할을 마이그레이션 뒤에 만들었다면 migrate Job을 다시 실행해야 테이블 권한이 부여된다.
 
-비밀값을 교체할 때는 새 버전을 등록하고 `secret_versions`의 번호를 바꿔 배포한다. DB 비밀번호는 DB 역할의 비밀번호도 함께 바꾼다.
+### 비밀값 교체
+
+직접 등록한 값은 새 버전을 등록하고 `secret_versions`를 그 버전 번호로 바꿔 적용한다.
+
+Terraform이 만든 값은 두 단계로 바꾼다. 새 값을 만드는 것만으로는 서비스가 바뀌지 않는다.
+
+1. `secret_generations`의 번호를 올려 적용하고 Secret Manager에서 새 버전 번호를 확인한다. 번호를 낮춰도 이전 값으로 돌아가지 않고 새 값이 만들어진다.
+2. DB 비밀번호라면 DB 역할의 비밀번호를 새 값으로 바꾼다. 이때부터 3번을 마칠 때까지 새 DB 연결이 실패하므로 바로 이어서 진행한다.
+3. `secret_versions`를 새 버전 번호로 바꿔 적용한다.
+
+`plan`에는 버전 교체(1개 추가, 1개 삭제)로 표시되지만 Secret Manager의 이전 버전은 지우지 않는다. 새 값으로 동작하는 것을 확인한 뒤 Secret Manager에서 사용 중지한다.
 
 ## 회원 API의 사진 서명
 

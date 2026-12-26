@@ -426,6 +426,16 @@ variable "oauth_kakao_client_id" {
   default     = ""
 }
 
+variable "secret_generations" {
+  description = "Terraform이 만드는 비밀값의 생성 번호. 번호를 바꾸면 새 버전을 만들지만, 서비스는 secret_versions를 바꿀 때까지 이전 버전을 쓴다."
+  type        = map(number)
+  default     = {}
+  validation {
+    condition     = alltrue([for name, generation in var.secret_generations : contains(local.generated_secrets, name) && generation >= 1 && floor(generation) == generation])
+    error_message = "secrets.tf의 generated_secrets에 있는 이름과 1 이상의 정수만 지정할 수 있습니다."
+  }
+}
+
 variable "secret_versions" {
   description = "비밀값별로 사용할 Secret Manager 버전 번호. 지정하지 않은 항목은 1을 사용한다. 값 자체를 넣지 않는다."
   type        = map(string)
