@@ -61,6 +61,21 @@ docker compose run --rm migrate
 
 예시 값은 로컬 전용이며 운영에 사용하지 않는다. 필요하면 `.env`의 비밀번호를 바꾸고 여섯 키를 서로 다른 32바이트 이상 값으로 바꾼다 (`openssl rand -hex 32`). DB 계정과 비밀번호는 데이터 볼륨을 처음 만들 때만 설정된다. `migrate`는 DB 준비 후 이 저장소의 `migrations/sql`을 적용하고 회원 API 저장소의 권한 콜백과 예시 동의 문서 콜백을 실행한다. 회원 API가 요구하는 스키마와 이 저장소의 SQL 버전이 호환되는지 확인한다.
 
+예전에 만든 `.env`에는 나중에 필수가 된 키가 없을 수 있다. 키가 없거나 32바이트보다 짧으면 해당 API가 시작하지 않는다.
+
+| 키 | 없으면 시작하지 않는 앱 |
+|---|---|
+| `PLASURF_PASSWORD_RESET_HMAC_KEY` | 회원 API |
+| `ADMIN_LOGIN_THROTTLE_HMAC_KEY`, `ADMIN_PASSWORD_RESET_HMAC_KEY` | 관리자 API |
+
+`local`에서 아래 명령을 실행하면 빠진 키만 서로 다른 임의 값으로 추가한다. 이미 있는 줄은 바꾸지 않으므로, 값이 비어 있거나 짧은 키는 직접 고친다. 소셜 로그인 키와 저장소 경로는 없어도 된다.
+
+```sh
+for key in PLASURF_PASSWORD_RESET_HMAC_KEY ADMIN_LOGIN_THROTTLE_HMAC_KEY ADMIN_PASSWORD_RESET_HMAC_KEY; do
+  grep -q "^$key=" .env || printf '\n%s=%s\n' "$key" "$(openssl rand -hex 32)" >> .env
+done
+```
+
 저장소가 다른 위치에 있으면 `local/.env`에서 `PLASURF_API_PATH`, `PLASURF_ADMIN_API_PATH`, `PLASURF_WEB_PATH`, `PLASURF_ADMIN_WEB_PATH`를 각각 지정한다. 절대 경로 또는 `local/compose.yaml`을 기준으로 한 상대 경로를 사용할 수 있다. 예를 들어 `PLASURF_WEB_PATH=/Users/example/work/plasurf-web`으로 지정하면 회원 웹은 그 위치에서 실행한다. 회원 API 경로는 빌드뿐 아니라 DB 초기화, 마이그레이션 콜백과 예시 동의 문서에도 사용한다.
 
 ```sh
@@ -73,7 +88,7 @@ docker compose --profile member --profile admin --profile web --profile admin-we
 docker compose down                           # 데이터 유지
 ```
 
-회원 API는 `127.0.0.1:8080`, 관리자 API는 `127.0.0.1:8081`, 회원 웹은 `127.0.0.1:3000`, 관리자 웹은 `127.0.0.1:5173`, Mailpit은 `127.0.0.1:8025`(받은 메일 화면)다. 회원·관리자 API 컨테이너는 Mailpit으로 메일을 보내고, 앱을 IDE·Gradle로 직접 실행할 때는 SMTP `127.0.0.1:1025`로 보낸다. 관리자 API의 허용 출처는 로컬 관리자 웹 주소 `http://127.0.0.1:5173`이다. 관리자 API는 `.env`의 `ADMIN_LOGIN_THROTTLE_HMAC_KEY`가 없거나 32바이트보다 짧으면 시작하지 않는다. 비밀번호 재설정 기능이 포함된 버전부터는 `ADMIN_PASSWORD_RESET_HMAC_KEY`에도 같은 조건을 적용한다. 회원 API도 비밀번호 재설정 요청 기능이 포함된 버전부터 `PLASURF_PASSWORD_RESET_HMAC_KEY`가 필요하다. 예전에 만든 `.env`라면 `.env.example`을 보고 빠진 키를 다른 키와 다른 값으로 더한다. 웹은 현재 mock 기반이며 API와 함께 실행해도 자동으로 연결되지 않는다. 웹 개발 서버는 소스를 마운트하고 컨테이너 전용 의존성 볼륨을 사용한다. 변경한 마이그레이션 적용은 `docker compose run --rm migrate`를 다시 실행한다.
+회원 API는 `127.0.0.1:8080`, 관리자 API는 `127.0.0.1:8081`, 회원 웹은 `127.0.0.1:3000`, 관리자 웹은 `127.0.0.1:5173`, Mailpit은 `127.0.0.1:8025`(받은 메일 화면)다. 회원·관리자 API 컨테이너는 Mailpit으로 메일을 보내고, 앱을 IDE·Gradle로 직접 실행할 때는 SMTP `127.0.0.1:1025`로 보낸다. 관리자 API의 허용 출처는 로컬 관리자 웹 주소 `http://127.0.0.1:5173`이다. 웹은 현재 mock 기반이며 API와 함께 실행해도 자동으로 연결되지 않는다. 웹 개발 서버는 소스를 마운트하고 컨테이너 전용 의존성 볼륨을 사용한다. 변경한 마이그레이션 적용은 `docker compose run --rm migrate`를 다시 실행한다.
 
 3000번 포트가 이미 사용 중이면 `.env`에 `WEB_PORT=13000`처럼 지정한다. 회원 API의 허용 출처, 재설정 메일의 링크와 소셜 로그인 결과 주소도 해당 포트로 바뀐다.
 
