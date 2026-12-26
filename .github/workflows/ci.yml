@@ -102,6 +102,8 @@ jobs:
           token_format: access_token
           access_token_lifetime: 600s
           create_credentials_file: false
+          # 프로젝트 ID가 환경 변수로 등록되어 공개 로그에 찍히지 않게 한다.
+          export_environment_variables: false
       - run: echo "$TOKEN" | docker login -u oauth2accesstoken --password-stdin "https://${REPOSITORY%%/*}"
         env:
           TOKEN: ${{ steps.auth.outputs.access_token }}
