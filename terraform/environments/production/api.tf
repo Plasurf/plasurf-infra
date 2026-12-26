@@ -15,6 +15,10 @@ locals {
     },
     # 버킷이 없으면 동의 문서 원문 조회만 503이다.
     var.enable_legal_bucket ? { PLASURF_STORAGE_LEGAL_BUCKET = google_storage_bucket.legal[0].name } : {},
+    var.enable_media_processor ? {
+      PLASURF_STORAGE_MEDIA_BUCKET   = google_storage_bucket.media[0].name
+      PLASURF_STORAGE_UPLOADS_BUCKET = google_storage_bucket.uploads[0].name
+    } : {},
   )
 
   # 등록되지 않은 버전을 참조하면 배포가 실패하므로 소셜 로그인 비밀은 클라이언트 ID가 있을 때만 연결한다.
@@ -29,6 +33,11 @@ locals {
     },
     var.oauth_google_client_id != "" ? { PLASURF_OAUTH_GOOGLE_CLIENT_SECRET = "member-oauth-google-secret" } : {},
     var.oauth_kakao_client_id != "" ? { PLASURF_OAUTH_KAKAO_CLIENT_SECRET = "member-oauth-kakao-secret" } : {},
+    # 둘 중 하나만 있으면 회원 API가 시작하지 않으므로 함께 연결한다.
+    var.enable_api_storage_signing ? {
+      PLASURF_STORAGE_HMAC_ACCESS_ID = "member-storage-hmac-access-id"
+      PLASURF_STORAGE_HMAC_SECRET    = "member-storage-hmac-secret"
+    } : {},
   )
 }
 
