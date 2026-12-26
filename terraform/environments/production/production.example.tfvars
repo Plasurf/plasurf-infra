@@ -14,6 +14,7 @@ enable_migrate_job         = false
 enable_api                 = false
 enable_api_load_balancer   = false
 enable_api_dns_record      = false
+enable_api_storage_signing = false
 enable_admin_api           = false
 enable_admin_email         = false
 enable_first_owner_job     = false

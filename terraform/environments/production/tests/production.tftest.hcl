@@ -90,7 +90,7 @@ run "api_without_oauth" {
     enable_api      = true
   }
   assert {
-    condition     = join(",", keys(google_secret_manager_secret_iam_member.reader)) == "db-password-member api,member-access-token-signing-key api,member-email-code-hmac-key api,member-login-throttle-hmac-key api,member-oauth-google-secret api,member-oauth-kakao-secret api,member-password-reset-hmac-key api,member-resend-api-key api"
+    condition     = join(",", keys(google_secret_manager_secret_iam_member.reader)) == "db-password-member api,member-access-token-signing-key api,member-email-code-hmac-key api,member-login-throttle-hmac-key api,member-oauth-google-secret api,member-oauth-kakao-secret api,member-password-reset-hmac-key api,member-resend-api-key api,member-storage-hmac-access-id api,member-storage-hmac-secret api"
     error_message = "api 권한 범위"
   }
   assert {
@@ -385,6 +385,70 @@ run "media_stays_private" {
     condition     = google_cloud_run_v2_service.media[0].invoker_iam_disabled != true && google_cloud_run_v2_service.media[0].ingress == "INGRESS_TRAFFIC_INTERNAL_ONLY"
     error_message = "미디어 서비스 공개"
   }
+}
+
+run "storage_signer" {
+  command = plan
+  variables {
+    enable_database        = true
+    enable_media_processor = true
+    media_processor_image  = "media:1"
+    uploads_bucket_name    = "uploads-x"
+    media_bucket_name      = "media-x"
+    enable_api             = true
+  }
+  assert {
+    condition     = google_storage_bucket_iam_member.signer_read_media[0].bucket == "media-x" && google_storage_bucket_iam_member.signer_read_media[0].role == "roles/storage.objectViewer" && google_storage_bucket_iam_member.signer_create_uploads[0].bucket == "uploads-x" && google_storage_bucket_iam_member.signer_create_uploads[0].role == "roles/storage.objectCreator"
+    error_message = "서명 계정 권한"
+  }
+  assert {
+    condition     = jsonencode({ for e in google_cloud_run_v2_service.api[0].template[0].containers[0].env : e.name => e.value if startswith(e.name, "PLASURF_STORAGE_") }) == jsonencode({ PLASURF_STORAGE_MEDIA_BUCKET = "media-x", PLASURF_STORAGE_UPLOADS_BUCKET = "uploads-x" })
+    error_message = "키 등록 전에 연결되거나 버킷 이름이 다름"
+  }
+}
+
+run "api_storage_signing" {
+  command = plan
+  variables {
+    enable_database            = true
+    enable_media_processor     = true
+    media_processor_image      = "media:1"
+    uploads_bucket_name        = "uploads-x"
+    media_bucket_name          = "media-x"
+    enable_api                 = true
+    enable_api_storage_signing = true
+    secret_versions            = { "member-storage-hmac-access-id" = "2", "member-storage-hmac-secret" = "3" }
+  }
+  assert {
+    condition     = jsonencode({ for e in google_cloud_run_v2_service.api[0].template[0].containers[0].env : e.name => [e.value_source[0].secret_key_ref[0].secret, e.value_source[0].secret_key_ref[0].version] if startswith(e.name, "PLASURF_STORAGE_HMAC_") }) == jsonencode({ PLASURF_STORAGE_HMAC_ACCESS_ID = ["plasurf-member-storage-hmac-access-id", "2"], PLASURF_STORAGE_HMAC_SECRET = ["plasurf-member-storage-hmac-secret", "3"] })
+    error_message = "서명 키 연결"
+  }
+  assert {
+    condition     = sort([for k in keys(google_secret_manager_secret_iam_member.reader) : k if strcontains(k, "storage-hmac")]) == tolist(["member-storage-hmac-access-id api", "member-storage-hmac-secret api"])
+    error_message = "회원 API 외의 읽기 권한"
+  }
+}
+
+run "api_without_media" {
+  command = plan
+  variables {
+    enable_database = true
+    enable_api      = true
+  }
+  assert {
+    condition     = length(google_service_account.storage_signer) == 0 && length([for e in google_cloud_run_v2_service.api[0].template[0].containers[0].env : e if startswith(e.name, "PLASURF_STORAGE_")]) == 0
+    error_message = "버킷 없이 연결됨"
+  }
+}
+
+run "reject_signing_without_media" {
+  command = plan
+  variables {
+    enable_database            = true
+    enable_api                 = true
+    enable_api_storage_signing = true
+  }
+  expect_failures = [var.enable_api_storage_signing]
 }
 
 run "full" {

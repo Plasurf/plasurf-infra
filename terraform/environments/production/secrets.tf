@@ -13,6 +13,8 @@ locals {
     "member-oauth-google-secret"      = ["api"]
     "member-oauth-kakao-secret"       = ["api"]
     "member-resend-api-key"           = ["api"]
+    "member-storage-hmac-access-id"   = ["api"]
+    "member-storage-hmac-secret"      = ["api"]
     "admin-login-throttle-hmac-key"   = ["admin_api"]
     "admin-password-reset-hmac-key"   = ["admin_api"]
     "admin-resend-api-key"            = ["admin_api", "first_owner"]

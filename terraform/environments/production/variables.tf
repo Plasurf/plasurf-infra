@@ -182,6 +182,16 @@ variable "media_bucket_name" {
   }
 }
 
+variable "enable_api_storage_signing" {
+  description = "회원 API의 사진 서명 키 연결 여부. 서명 계정의 HMAC 키를 만들어 member-storage-hmac-* 두 항목에 등록한 뒤 켠다."
+  type        = bool
+  default     = false
+  validation {
+    condition     = !var.enable_api_storage_signing || (var.enable_api && var.enable_media_processor)
+    error_message = "사진 서명 키를 연결하려면 enable_api와 enable_media_processor가 필요합니다."
+  }
+}
+
 variable "enable_legal_bucket" {
   description = "동의 문서 원문 버킷 생성 여부. 회원 API를 켜면 읽기 권한과 버킷 이름도 연결한다."
   type        = bool

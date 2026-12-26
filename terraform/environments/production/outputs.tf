@@ -39,6 +39,11 @@ output "secret_ids" {
   value       = sort([for secret in google_secret_manager_secret.app : secret.secret_id])
 }
 
+output "storage_signer_account" {
+  description = "사진 서명용 HMAC 키를 발급할 서비스 계정"
+  value       = try(google_service_account.storage_signer[0].email, null)
+}
+
 output "github_actions" {
   description = "이미지를 올리는 저장소마다 Actions 비밀값으로 등록할 값"
   value = var.enable_github_actions ? {
