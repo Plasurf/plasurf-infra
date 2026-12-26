@@ -37,7 +37,7 @@ scope는 `infra`, `db`, `jobs`, `local` 중 하나이며 여러 영역에 걸치
 ## Terraform
 
 - 새 기능은 `enable_*` 변수로 만들고 기본값은 `false`로 둔다. 켜고 끄는 조합을 `tests/`에서 검사한다.
-- 비밀값은 Secret Manager에 직접 등록한다. Terraform에는 항목 이름, 버전 번호와 읽기 권한만 둔다.
+- 비밀값을 Terraform 코드, 변수, 상태와 `plan`에 남기지 않는다. 내부에서만 쓰는 무작위 값은 `secrets.tf`의 `generated_secrets`에 추가해 쓰기 전용 속성(`*_wo`)으로 만들고, 외부에서 받는 값은 Secret Manager에 직접 등록한다.
 - provider를 올릴 때는 `.terraform.lock.hcl`에 리눅스와 맥의 체크섬을 모두 넣는다. `terraform/environments/production`에서 실행한다.
 
   ```sh

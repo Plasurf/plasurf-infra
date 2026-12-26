@@ -44,6 +44,9 @@ enable_consent_job         = false
 # oauth_google_client_id = "GOOGLE_CLIENT_ID"
 # oauth_kakao_client_id  = "KAKAO_CLIENT_ID"
 
+# Terraform이 만드는 비밀값을 새로 만들 때 올리는 번호. 서비스는 아래 secret_versions를 바꿔야 새 값을 쓴다.
+# secret_generations = { "db-password-member" = 2 }
+
 # 비밀값을 교체했을 때 사용할 버전 번호. 비밀값 자체를 넣지 않는다.
 # secret_versions = { "db-password-member" = "2" }
 
