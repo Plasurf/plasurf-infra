@@ -192,6 +192,26 @@ variable "enable_api_storage_signing" {
   }
 }
 
+variable "enable_admin_api_storage_signing" {
+  description = "관리자 API의 사진 서명 키 연결 여부. 관리자용 서명 계정의 HMAC 키를 만들어 admin-storage-hmac-* 두 항목에 등록한 뒤 켠다."
+  type        = bool
+  default     = false
+  validation {
+    condition     = !var.enable_admin_api_storage_signing || (var.enable_admin_api && var.enable_media_processor)
+    error_message = "관리자 API에 사진 서명 키를 연결하려면 enable_admin_api와 enable_media_processor가 필요합니다."
+  }
+}
+
+variable "enable_admin_sgis" {
+  description = "관리자 API의 SGIS 인증 정보 연결 여부. admin-sgis-consumer-* 두 항목을 등록한 뒤 켠다."
+  type        = bool
+  default     = false
+  validation {
+    condition     = !var.enable_admin_sgis || var.enable_admin_api
+    error_message = "SGIS 인증 정보를 연결하려면 enable_admin_api가 필요합니다."
+  }
+}
+
 variable "enable_legal_bucket" {
   description = "동의 문서 원문 버킷 생성 여부. 회원 API를 켜면 읽기 권한과 버킷 이름도 연결한다."
   type        = bool
