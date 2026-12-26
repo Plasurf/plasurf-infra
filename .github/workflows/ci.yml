@@ -1,10 +1,12 @@
-# PR과 main에서 실행하는 검사. GCP에 접속하지 않으며 배포도 하지 않는다.
+# PR과 main에서 실행하는 검사. main에서는 검사를 통과하면 마이그레이션 이미지를 올린다. 배포는 하지 않는다.
+# 파일 이름을 바꾸면 terraform/environments/production/github.tf의 허용 목록도 바꾼다.
 name: CI
 
 on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -75,3 +77,35 @@ jobs:
           persist-credentials: false
       - run: docker build -t plasurf-consent .
       - run: docker run --rm -v "$PWD/test_consent.py:/app/test_consent.py:ro" --entrypoint python plasurf-consent -m unittest -v
+
+  migrate-image:
+    name: 마이그레이션 이미지 업로드
+    # GCP 연결을 준비한 뒤 저장소 변수 GCP_IMAGE_PUSH를 true로 두면 실행한다.
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.GCP_IMAGE_PUSH == 'true'
+    needs: [terraform, migrations, consent]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # GCP 권한을 받는 액션이므로 커밋으로 고정한다.
+      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        id: auth
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_IMAGE_PUSH_ACCOUNT }}
+          token_format: access_token
+          access_token_lifetime: 600s
+          create_credentials_file: false
+      - run: echo "$TOKEN" | docker login -u oauth2accesstoken --password-stdin "https://${REPOSITORY%%/*}"
+        env:
+          TOKEN: ${{ steps.auth.outputs.access_token }}
+          REPOSITORY: ${{ secrets.GCP_IMAGE_REPOSITORY }}
+      - run: .github/scripts/push-migrate-image.sh "$REPOSITORY/migrate"
+        env:
+          REPOSITORY: ${{ secrets.GCP_IMAGE_REPOSITORY }}

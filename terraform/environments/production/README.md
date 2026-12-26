@@ -1,10 +1,11 @@
 # 운영 Terraform 구성
 
-서울 리전의 VPC와 서브넷, Artifact Registry, 선택적인 Cloud SQL·웹·회원 API·관리자 API·migrate Job·동의 문서 등록 Job·media-processor를 정의한다. 이 구성은 검토용 초안이며 GCP 리소스를 생성하거나 적용하지 않았다.
+서울 리전의 VPC와 서브넷, Artifact Registry, 선택적인 Cloud SQL·웹·회원 API·관리자 API·migrate Job·동의 문서 등록 Job·media-processor를 정의한다. 실제 GCP에는 선택 기능을 모두 끈 공통 리소스만 적용했다.
 
 ## 파일
 
 - `main.tf`: 필요한 API와 컨테이너 이미지 저장소
+- `github.tf`: GitHub Actions 인증 연결과 이미지 업로드 권한
 - `network.tf`: 단일 VPC, 회원·관리자·작업자·미디어용 서브넷 및 Cloud SQL 사설 연결
 - `database.tf`: PostgreSQL 18, Enterprise, 내부 IP, 자동 백업과 시점 복구
 - `dns.tf`: Cloud DNS 공개 영역, 기존 레코드와 선택적인 회원 웹·API·관리자 A 레코드
@@ -28,6 +29,17 @@
 5. `terraform validate`, `terraform plan -var-file=production.tfvars` 결과를 검토한 후에만 별도로 적용한다. 이미지에 따라 플랜은 실제 배포 성공을 보장하지 않는다.
 
 변경 전에는 항상 계획의 삭제·교체를 확인한다. 활성화한 옵션을 다시 `false`로 바꾸는 것은 해당 리소스의 삭제를 계획할 수 있다. Cloud SQL과 Cloud Run은 삭제 방지 설정을 사용한다. 원격 상태에는 비밀값이 포함될 수도 있으므로 접근을 제한한다.
+
+## GitHub Actions 이미지 업로드
+
+main에 병합되면 CI가 검사를 마친 뒤 마이그레이션 이미지를 `plasurf-images/migrate`에 올린다. GCP 키를 GitHub에 저장하지 않고, main에서 실행된 `ci.yml`만 이미지 업로드 계정을 쓸 수 있다. PR과 다른 워크플로는 거절된다.
+
+1. `enable_github_actions = true`로 적용한다.
+2. `terraform output github_actions`의 세 값을 `plasurf-infra` 저장소의 Actions **비밀값**으로 등록한다. 키는 아니지만 공개 실행 로그에 프로젝트 ID가 보이지 않게 하기 위해서다.
+3. 저장소 **변수** `GCP_IMAGE_PUSH`를 `true`로 등록한다. 등록하기 전에는 업로드 작업을 건너뛴다.
+4. Actions에서 CI를 main으로 직접 실행하고 결과 요약의 digest를 확인한다.
+
+태그는 `migrations/Dockerfile`이나 `migrations/sql/`을 마지막으로 바꾼 커밋이다. 같은 태그가 있으면 다시 만들지 않는다. 태그는 옮길 수 있으므로 `migrate_image`에는 결과 요약의 digest를 `.../migrate@sha256:...` 형식으로 지정한다.
 
 ## API까지 켜는 순서
 
@@ -119,7 +131,7 @@ DB 역할을 마이그레이션 뒤에 만들었다면 migrate Job을 다시 실
 ## 현재 범위와 미완료 사항
 
 - 모든 선택적 서비스는 기본적으로 꺼져 있다. 기본 구성은 API 활성화, VPC·서브넷, Artifact Registry를 포함하며 적용 시 리소스가 생긴다.
-- 이미지 저장소 `plasurf-images`는 이 구성에서만 관리한다. 30일이 지난 이미지는 정리하고 이미지별 최근 10개는 남긴다. CI의 이미지 쓰기 권한은 아직 정의하지 않았다. 배포에는 검증된 이미지 digest를 사용한다.
+- 이미지 저장소 `plasurf-images`는 이 구성에서만 관리한다. 30일이 지난 이미지는 정리하고 이미지별 최근 10개는 남긴다. CI에서는 마이그레이션 이미지만 올린다. 배포에는 검증된 이미지 digest를 사용한다.
 - 웹 이미지는 입력값이며 실제 빌드·레지스트리 업로드는 별도다. 회원 웹 로드밸런서는 별도 플래그로 켠다. DNS A 레코드를 출력 IP로 설정해야 관리형 인증서가 발급된다. URL map은 회원 웹과 선택적인 회원 API를 도메인으로 나눈다.
 - 공개 서비스에는 `allUsers` 권한을 주지 않는다. 조직 정책(`iam.allowedPolicyMemberDomains`)이 조직 밖 주체에 권한을 주는 것을 막기 때문이다. 대신 로드밸런서에 도메인을 연결할 때 서비스의 호출 권한 검사를 끈다(`invoker_iam_disabled`). ingress 제한은 그대로여서 로드밸런서와 내부 요청만 들어온다. 실제 GCP에서는 아직 확인하지 않았다.
 - **관리자 도메인은 아직 공개하지 않는다.** 관리자 웹은 `VITE_API_MODE=http`로 빌드하면 실제 API를 사용하지만, 기본값은 mock이고 이미지를 만드는 Dockerfile이 아직 없다. `enable_admin_load_balancer`를 켜면 `admin.plasurf.com/api/*`는 관리자 API로, 나머지는 관리자 웹으로 보낸다. 관리자 웹의 `/invitation`과 `/password-reset/confirm` 응답에는 웹 이미지에서 `Referrer-Policy: no-referrer`를 적용해야 한다.
@@ -127,7 +139,7 @@ DB 역할을 마이그레이션 뒤에 만들었다면 migrate Job을 다시 실
 - Cloud SQL은 기본 비활성화다. DB 역할은 위 순서의 SQL로 직접 만든다. 최대 연결 50개 중 회원 API가 인스턴스당 6개로 최대 18개, 관리자 API가 인스턴스당 4개로 최대 8개를 사용한다. SQL 마이그레이션은 로컬 PostgreSQL 18.7에서 V18까지 적용을 확인했으며 Cloud SQL에서는 검증 전이다.
 - media-processor는 기본 비활성화다. 내부 ingress, 인증 필수, 전용 Pub/Sub 푸시 계정, Storage 알림, 원본 2일 삭제 규칙과 업로드 CORS는 정의했다. 인스턴스는 1 vCPU·2GiB로 한 번에 한 건을 처리하고 요청은 75초로 제한한다. CORS는 `PUT`과 `Content-Type`·`x-goog-content-length-range` 헤더만 허용하므로 API가 발급하는 업로드 메서드·헤더와 맞춰야 한다. DB 인증·연결 환경 변수와 Secret Manager, 나머지 버킷의 접근, 재시도 간격·데드레터·알림은 애플리케이션 계약 및 운영 정책 확정 후 추가한다. 코드가 준비되기 전 켜면 실제 처리되지 않는 이벤트가 쌓일 수 있다.
 - 회원 API는 아직 메일을 보낼 수 없어 이메일 가입 인증을 완료할 수 없다. 앱에 Resend 발송기가 추가되면 키와 발송 설정을 연결한다. 관리자 API의 메일 발송은 `enable_admin_email`로 켠다. 꺼져 있으면 초대·비밀번호 재설정 메일은 늘 실패로 기록된다.
-- 미디어 처리 외 워커, evidence·audit 버킷, 회원 API의 Resend 연결과 CI/CD는 아직 구현하지 않았다.
+- 미디어 처리 외 워커, evidence·audit 버킷, 회원 API의 Resend 연결, 앱 이미지 업로드와 배포 자동화는 아직 구현하지 않았다.
 - 서브넷은 자동 격리 경계가 아니다. API와 워커를 추가할 때 서비스 계정·DB 계정·네트워크 송신 정책을 함께 설정한다.
 
 ## 가비아에서 Cloud DNS로 이전

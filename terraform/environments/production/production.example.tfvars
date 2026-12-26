@@ -2,6 +2,7 @@ project_id = "REPLACE_WITH_GCP_PROJECT_ID"
 region     = "asia-northeast3"
 
 # 실제 배포 준비가 된 항목만 활성화한다.
+enable_github_actions      = false
 enable_web                 = false
 enable_admin_web           = false
 enable_web_load_balancer   = false

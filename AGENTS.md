@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Plasurf의 GCP 인프라(Terraform), PostgreSQL 스키마(Flyway), 운영 Job을 관리하는 **공개 저장소**다. 아직 실제 GCP에 적용하지 않았다.
+Plasurf의 GCP 인프라(Terraform), PostgreSQL 스키마(Flyway), 운영 Job을 관리하는 **공개 저장소**다. 실제 GCP에는 네트워크와 이미지 저장소만 적용했고, DB와 앱은 아직 없다.
 
 브랜치, 커밋, 마이그레이션, Terraform, 공개 저장소 규칙은 [CONTRIBUTING.md](CONTRIBUTING.md)를 따른다. 이 문서에는 에이전트에게 더 필요한 것만 적는다.
 

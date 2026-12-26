@@ -1,6 +1,6 @@
 # Terraform
 
-첫 출시는 운영 환경만 구성하며, 컨테이너 이미지 저장소를 포함한 리소스는 [environments/production](environments/production/README.md)에 정의되어 있다. [개발 환경](environments/development/README.md)은 첫 출시 이후 필요할 때 별도 프로젝트와 상태로 추가한다. 현재 구성은 **검토용 초안**이며 실제 GCP 리소스의 배포 상태를 나타내지 않는다. 기본 리전은 서울(`asia-northeast3`)이고, 운영의 선택적 서비스는 모두 기본적으로 비활성화되어 있다.
+첫 출시는 운영 환경만 구성하며, 컨테이너 이미지 저장소를 포함한 리소스는 [environments/production](environments/production/README.md)에 정의되어 있다. [개발 환경](environments/development/README.md)은 첫 출시 이후 필요할 때 별도 프로젝트와 상태로 추가한다. 실제 GCP에는 기본으로 켜진 공통 리소스(API, 네트워크, 이미지 저장소)만 적용했다. 기본 리전은 서울(`asia-northeast3`)이고, 운영의 선택적 서비스는 모두 기본적으로 비활성화되어 있다.
 
 ## 인프라 구성
 
@@ -54,6 +54,7 @@ flowchart LR
 | 구분 | Terraform에 정의된 내용 | 기본 상태 |
 | --- | --- | --- |
 | 공통 | 필요한 GCP API, Docker용 Artifact Registry, VPC와 4개 서브넷 | 생성 대상 |
+| GitHub Actions | 장기 키 없는 GitHub 인증 연결, 이미지 업로드 전용 서비스 계정과 저장소 쓰기 권한 | 비활성화 |
 | 회원 웹 | Cloud Run 서비스와 전용 서비스 계정 | 비활성화 |
 | 회원 웹 로드밸런서 | 외부 HTTPS 로드밸런서, 고정 IP, 관리형 인증서, HTTP→HTTPS 리디렉션. 회원 웹 활성화 필요 | 비활성화 |
 | 회원 API | Cloud Run 서비스와 전용 서비스 계정, 로드밸런서의 API 도메인 경로와 인증서. 데이터베이스 활성화 필요 | 비활성화 |
@@ -67,7 +68,7 @@ flowchart LR
 | 데이터베이스 | Private Services Access와 Cloud SQL for PostgreSQL 18. 사설 IP, 자동 백업 및 시점 복구 | 비활성화 |
 | 미디어 처리 | 업로드·결과 버킷, Storage 알림, Pub/Sub 인증 푸시, 내부 Cloud Run 서비스. 데이터베이스 활성화 필요 | 비활성화 |
 
-회원 웹 도메인의 DNS는 Terraform 외부에서 설정한다. 관리자 도메인은 실제 API를 사용하는 관리자 웹 이미지를 준비한 뒤 공개한다. 미디어 처리기의 DB 연결·인증은 아직 구현되지 않았으며, 서브넷 자체가 서비스 간 격리를 보장하지 않는다. 그 외 워커 및 CI/CD 등도 아직 이 구성에 포함되지 않는다.
+회원 웹 도메인의 DNS는 Terraform 외부에서 설정한다. 관리자 도메인은 실제 API를 사용하는 관리자 웹 이미지를 준비한 뒤 공개한다. 미디어 처리기의 DB 연결·인증은 아직 구현되지 않았으며, 서브넷 자체가 서비스 간 격리를 보장하지 않는다. 그 외 워커와 배포 자동화도 아직 이 구성에 포함되지 않는다.
 
 ## 디렉터리와 운영
 

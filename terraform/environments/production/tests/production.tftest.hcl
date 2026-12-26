@@ -4,7 +4,11 @@ mock_provider "google" {
     defaults = {
       member = "serviceAccount:x@test-project.iam.gserviceaccount.com"
       email  = "x@test-project.iam.gserviceaccount.com"
+      name   = "projects/test-project/serviceAccounts/x@test-project.iam.gserviceaccount.com"
     }
+  }
+  mock_resource "google_iam_workload_identity_pool" {
+    defaults = { name = "projects/1/locations/global/workloadIdentityPools/github" }
   }
   mock_resource "google_compute_network" {
     defaults = { id = "projects/test-project/global/networks/plasurf-vpc" }
@@ -27,8 +31,28 @@ variables {
 run "defaults_off" {
   command = plan
   assert {
-    condition     = length(google_secret_manager_secret.app) == 0 && length(google_cloud_run_v2_service.api) == 0 && length(google_cloud_run_v2_job.migrate) == 0 && length(google_cloud_run_v2_job.consent) == 0 && length(google_cloud_run_v2_job.first_owner) == 0
+    condition     = length(google_secret_manager_secret.app) == 0 && length(google_cloud_run_v2_service.api) == 0 && length(google_cloud_run_v2_job.migrate) == 0 && length(google_cloud_run_v2_job.consent) == 0 && length(google_cloud_run_v2_job.first_owner) == 0 && length(google_iam_workload_identity_pool.github) == 0 && length(google_service_account.image_push) == 0
     error_message = "기본값에서 생성됨"
+  }
+}
+
+run "github_image_push" {
+  variables { enable_github_actions = true }
+  assert {
+    condition     = [for m in google_service_account_iam_member.image_push_github : m.member] == ["principalSet://iam.googleapis.com/projects/1/locations/global/workloadIdentityPools/github/attribute.workflow_ref/Plasurf/plasurf-infra/.github/workflows/ci.yml@refs/heads/main"]
+    error_message = "main의 CI가 아닌 워크플로 허용"
+  }
+  assert {
+    condition     = google_iam_workload_identity_pool_provider.github[0].attribute_condition == "assertion.repository_owner_id == '277665445'"
+    error_message = "다른 조직의 저장소 허용"
+  }
+  assert {
+    condition     = google_artifact_registry_repository_iam_member.image_push[0].role == "roles/artifactregistry.writer" && google_artifact_registry_repository_iam_member.image_push[0].repository == google_artifact_registry_repository.images.name
+    error_message = "이미지 업로드 권한 범위"
+  }
+  assert {
+    condition     = output.github_actions.GCP_IMAGE_REPOSITORY == "asia-northeast3-docker.pkg.dev/test-project/plasurf-images"
+    error_message = "이미지 저장소 주소"
   }
 }
 
