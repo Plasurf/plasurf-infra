@@ -49,6 +49,7 @@ run "github_image_push" {
   assert {
     condition = toset([for m in google_service_account_iam_member.image_push_github : m.member]) == toset([
       "principalSet://iam.googleapis.com/projects/1/locations/global/workloadIdentityPools/github/attribute.workflow_ref/Plasurf/plasurf-infra/.github/workflows/ci.yml@refs/heads/main",
+      "principalSet://iam.googleapis.com/projects/1/locations/global/workloadIdentityPools/github/attribute.workflow_ref/Plasurf/plasurf-api/.github/workflows/image.yml@refs/heads/main",
       "principalSet://iam.googleapis.com/projects/1/locations/global/workloadIdentityPools/github/attribute.workflow_ref/Plasurf/plasurf-api/.github/workflows/image.yml@refs/heads/dev",
       "principalSet://iam.googleapis.com/projects/1/locations/global/workloadIdentityPools/github/attribute.workflow_ref/Plasurf/plasurf-admin-api/.github/workflows/image.yml@refs/heads/main",
       "principalSet://iam.googleapis.com/projects/1/locations/global/workloadIdentityPools/github/attribute.workflow_ref/Plasurf/plasurf-web/.github/workflows/image.yml@refs/heads/main",

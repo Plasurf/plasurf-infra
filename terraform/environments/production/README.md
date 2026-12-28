@@ -42,10 +42,12 @@
 | 저장소 | 워크플로 파일 | 브랜치 |
 |---|---|---|
 | `plasurf-infra` (마이그레이션, worker) | `ci.yml` | `main` |
-| `plasurf-api` | `image.yml` | `dev` |
+| `plasurf-api` | `image.yml` | `main`, 전환 중에는 `dev`도 허용 |
 | `plasurf-admin-api` | `image.yml` | `main` |
 | `plasurf-web` | `image.yml` | `main` |
 | `plasurf-admin-web` | `image.yml` | `main` |
+
+회원 API는 기준 브랜치를 `dev`에서 `main`으로 옮기는 중이다. `main`에서 이미지 업로드와 digest 기록을 확인하고, `dev`에서는 CI만 실행되는 것을 확인한 뒤 `github.tf`에서 `dev` 항목을 지워 적용한다.
 
 다섯 저장소가 같은 계정을 쓰며, 이 계정은 다른 저장소의 이미지 태그도 바꿀 수 있다. 그래서 배포에는 태그가 아니라 커밋에 기록된 digest를 사용한다. 이 계정으로 배포는 할 수 없다.
 
