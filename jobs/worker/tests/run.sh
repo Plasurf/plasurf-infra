@@ -35,8 +35,8 @@ run() {
     -e PYTHONPATH=/app -e PYTHONDONTWRITEBYTECODE=1 \
     -e DB_URL=postgresql://127.0.0.1:5432/plasurf -e DB_USERNAME=plasurf_worker -e DB_PASSWORD \
     -e ADMIN_DB_URL=postgresql://postgres:test-only@127.0.0.1:5432/plasurf \
-    -e AUDIT_BUCKET=audit -e STORAGE_EMULATOR_HOST=http://127.0.0.1:4443 -e GOOGLE_CLOUD_PROJECT=test \
+    -e AUDIT_BUCKET=audit -e UPLOADS_BUCKET=uploads-x -e MEDIA_BUCKET=media-x -e EVIDENCE_BUCKET=evidence-x -e STORAGE_EMULATOR_HOST=http://127.0.0.1:4443 -e GOOGLE_CLOUD_PROJECT=test \
     --entrypoint python "$ID" "$@"
 }
-run -c 'from google.cloud import storage; storage.Client().create_bucket("audit")'
+run -c 'from google.cloud import storage; [storage.Client().create_bucket(name) for name in ("audit", "uploads-x", "media-x", "evidence-x")]'
 run -m unittest discover -s /tests -v

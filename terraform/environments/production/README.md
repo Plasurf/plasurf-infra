@@ -1,6 +1,6 @@
 # 운영 Terraform 구성
 
-서울 리전의 VPC와 서브넷, Artifact Registry, 선택적인 Cloud SQL·웹·회원 API·관리자 API·migrate Job·동의 문서 등록 Job·감사 이벤트 전송 Job·media-processor를 정의한다. 실제 GCP에는 선택 기능을 모두 끈 공통 리소스만 적용했다.
+서울 리전의 VPC와 서브넷, Artifact Registry, 선택적인 Cloud SQL·웹·회원 API·관리자 API·migrate Job·동의 문서 등록 Job·주기 작업 Job·media-processor를 정의한다. 실제 GCP에는 선택 기능을 모두 끈 공통 리소스만 적용했다.
 
 ## 파일
 
@@ -237,6 +237,17 @@ Terraform이 만든 값은 두 단계로 바꾼다. 새 값을 만드는 것만�
 4. 관리자 초대처럼 감사 이벤트가 생기는 동작을 한 번 하고, 5분 뒤 Job이 성공했는지와 버킷에 파일이 생겼는지 확인한다.
 5. 같은 이벤트를 다시 보내도 성공하는지 확인한다. worker에는 덮어쓰기 권한이 없어, 파일이 이미 있을 때 Cloud Storage가 `412`가 아니라 `403`으로 답하면 재전송이 계속 실패한다. 공식 문서에 어느 쪽인지 나와 있지 않다. DB 담당자가 확인용 이벤트 한 건의 `published_at`을 비우고 다음 실행 결과를 본다.
 
+## 파일 삭제
+
+`plasurf-worker-media` Job이 10분마다 `media_deletion_jobs`에 등록된 파일을 `uploads`와 `media` 버킷에서 지운다. **지운 파일은 되돌릴 수 없다.** 동작은 [worker 안내](../../../jobs/worker/README.md#파일-삭제)에 있다.
+
+1. V19까지 마이그레이션을 실행하고 회원 API, 이미지 처리기, 관리자 API가 `bucket_code`를 쓰는 버전인지 확인한다. 이전 버전이 등록한 작업은 처리하지 않고 남는다.
+2. 이미지 처리기를 켠 상태에서 `worker_image`를 지정하고 `enable_worker_media_job = true`로 적용한다. 일정이 바로 시작된다.
+3. 시험용 사진을 올려 변환한 뒤, 다음 실행에서 원본이 `uploads`에서 없어지고 표시용 파일은 `media`에 남는지 확인한다.
+4. 경고 로그 `처리하지 않은 작업이 있다`가 나오면 [버킷 이관 순서](../../../migrations/README.md#파일-삭제-작업의-버킷)에 따라 확인한다.
+
+`evidence` 버킷은 아직 없어 신고 증빙 삭제 작업은 처리하지 않는다.
+
 ## 현재 범위와 미완료 사항
 
 - 모든 선택적 서비스는 기본적으로 꺼져 있다. 기본 구성은 API 활성화, VPC·서브넷, Artifact Registry를 포함하며 적용 시 리소스가 생긴다.
@@ -245,11 +256,11 @@ Terraform이 만든 값은 두 단계로 바꾼다. 새 값을 만드는 것만�
 - 공개 서비스에는 `allUsers` 권한을 주지 않는다. 조직 정책(`iam.allowedPolicyMemberDomains`)이 조직 밖 주체에 권한을 주는 것을 막기 때문이다. 대신 로드밸런서에 도메인을 연결할 때 서비스의 호출 권한 검사를 끈다(`invoker_iam_disabled`). ingress 제한은 그대로여서 로드밸런서와 내부 요청만 들어온다. 실제 GCP에서는 아직 확인하지 않았다.
 - **관리자 도메인은 아직 공개하지 않는다.** 관리자 웹은 `VITE_API_MODE=http`로 빌드하면 실제 API를 사용하지만, 기본값은 mock이고 이미지를 만드는 Dockerfile이 아직 없다. `enable_admin_load_balancer`를 켜면 `admin.plasurf.com/api/*`는 관리자 API로, 나머지는 관리자 웹으로 보낸다. 관리자 웹의 `/invitation`과 `/password-reset/confirm` 응답에는 웹 이미지에서 `Referrer-Policy: no-referrer`를 적용해야 한다.
 - 회원 API와 관리자 API는 비밀번호 재설정 메일을 응답 뒤에 보내므로 CPU를 항상 할당한다. 인스턴스가 떠 있는 동안 요청이 없어도 비용이 나온다. 최소 인스턴스는 0대지만 가동 확인이나 봇이 계속 호출하면 꺼지지 않으므로, 도메인을 공개한 뒤 인스턴스 수를 확인한다.
-- Cloud SQL은 기본 비활성화다. DB 역할은 위 순서의 SQL로 직접 만든다. 최대 연결 50개 중 회원 API가 인스턴스당 6개로 최대 18개, 관리자 API가 인스턴스당 4개로 최대 8개를 사용한다. SQL 마이그레이션은 로컬 PostgreSQL 18.7에서 V18까지 적용을 확인했으며 Cloud SQL에서는 검증 전이다.
+- Cloud SQL은 기본 비활성화다. DB 역할은 위 순서의 SQL로 직접 만든다. 최대 연결 50개 중 회원 API가 인스턴스당 6개로 최대 18개, 관리자 API가 인스턴스당 4개로 최대 8개를 사용한다. SQL 마이그레이션은 로컬 PostgreSQL 18.7에서 V19까지 적용을 확인했으며 Cloud SQL에서는 검증 전이다.
 - 이미지 처리기(media-processor)는 기본 비활성화다. 내부 ingress와 인증 필수이며, 1 vCPU·2GiB 인스턴스가 한 번에 한 건을 처리하고 요청은 75초로 제한한다. 업로드 버킷의 CORS는 `PUT`과 `Content-Type`·`x-goog-content-length-range` 헤더만 허용하므로 API가 발급하는 업로드 메서드·헤더와 맞춰야 한다. 실패한 알림은 10~60초 간격으로 다시 보낸다. 명세에 값이 없어 전체 처리 시한 5분에 맞춘 제안값이다. 운영에서 변환을 확인한 뒤 `media` 버킷 권한을 생성과 조회로 줄인다. 데드레터와 알림은 아직 없다.
 - 회원 API는 아직 메일을 보낼 수 없어 이메일 가입 인증을 완료할 수 없다. 앱에 Resend 발송기가 추가되면 키와 발송 설정을 연결한다. 관리자 API의 메일 발송은 `enable_admin_email`로 켠다. 꺼져 있으면 초대·비밀번호 재설정 메일은 늘 실패로 기록된다.
 - 회원 API와 이미지 처리기는 켜면 앱 지표를 60초마다 보낸다. 서비스를 켠 뒤 Cloud Monitoring의 측정항목 탐색기에서 `plasurf.mail.sends`와 `hikaricp.connections.active`가 보이는지 확인한다. 앱 로그에 `지표를 보내지 못했다`가 이어지면 `reason`을 확인한다. 권한을 준 직후의 `HTTP_403`은 반영을 기다리면 사라질 수 있다. 관리자 API의 지표와 알림 규칙, 업타임 체크는 아직 없다.
-- 주기 작업은 감사 이벤트 전송만 있다. 파일 삭제, 계정 파기, 만료 정리, 적체 집계와 worker의 앱 지표, evidence 버킷, 회원 API의 Resend 연결은 아직 구현하지 않았다.
+- 주기 작업은 감사 이벤트 전송과 파일 삭제만 있다. 계정 파기, 만료 정리, 적체 집계, SGIS 행정구역 조회와 worker의 앱 지표, evidence 버킷, 회원 API의 Resend 연결은 아직 구현하지 않았다.
 - 서브넷은 자동 격리 경계가 아니다. API와 워커를 추가할 때 서비스 계정·DB 계정·네트워크 송신 정책을 함께 설정한다.
 
 ## 가비아에서 Cloud DNS로 이전

@@ -31,7 +31,7 @@ variables {
 run "defaults_off" {
   command = plan
   assert {
-    condition     = length(google_secret_manager_secret.app) == 0 && length(google_secret_manager_secret_version.generated) == 0 && length(google_cloud_run_v2_service.api) == 0 && length(google_cloud_run_v2_job.migrate) == 0 && length(google_cloud_run_v2_job.consent) == 0 && length(google_cloud_run_v2_job.first_owner) == 0 && length(google_iam_workload_identity_pool.github) == 0 && length(google_service_account.image_push) == 0 && length(google_storage_bucket.audit) == 0 && length(google_cloud_run_v2_job.worker_audit) == 0 && length(google_cloud_scheduler_job.worker_audit) == 0
+    condition     = length(google_secret_manager_secret.app) == 0 && length(google_secret_manager_secret_version.generated) == 0 && length(google_cloud_run_v2_service.api) == 0 && length(google_cloud_run_v2_job.migrate) == 0 && length(google_cloud_run_v2_job.consent) == 0 && length(google_cloud_run_v2_job.first_owner) == 0 && length(google_iam_workload_identity_pool.github) == 0 && length(google_service_account.image_push) == 0 && length(google_storage_bucket.audit) == 0 && length(google_cloud_run_v2_job.worker) == 0 && length(google_cloud_scheduler_job.worker) == 0
     error_message = "기본값에서 생성됨"
   }
   assert {
@@ -331,17 +331,97 @@ run "worker_audit_job" {
     error_message = "보관 기간 또는 공개 설정"
   }
   assert {
-    condition     = join(" ", google_cloud_run_v2_job.worker_audit[0].template[0].template[0].containers[0].args) == "audit" && google_cloud_run_v2_job.worker_audit[0].template[0].template[0].timeout == "240s" && google_cloud_run_v2_job.worker_audit[0].template[0].template[0].max_retries == 0
+    condition     = join(" ", google_cloud_run_v2_job.worker["audit"].template[0].template[0].containers[0].args) == "audit" && google_cloud_run_v2_job.worker["audit"].template[0].template[0].timeout == "240s" && google_cloud_run_v2_job.worker["audit"].template[0].template[0].max_retries == 0
     error_message = "작업 종류, 제한 시간 또는 재시도"
   }
   assert {
-    condition     = google_cloud_scheduler_job.worker_audit[0].schedule == "*/5 * * * *" && google_cloud_scheduler_job.worker_audit[0].http_target[0].uri == "https://run.googleapis.com/v2/projects/test-project/locations/asia-northeast3/jobs/plasurf-worker-audit:run"
+    condition     = google_cloud_scheduler_job.worker["audit"].schedule == "*/5 * * * *" && google_cloud_scheduler_job.worker["audit"].http_target[0].uri == "https://run.googleapis.com/v2/projects/test-project/locations/asia-northeast3/jobs/plasurf-worker-audit:run"
     error_message = "실행 일정"
   }
   assert {
-    condition     = google_cloud_run_v2_job_iam_member.scheduler_worker_audit[0].role == "roles/run.invoker" && google_cloud_run_v2_job_iam_member.scheduler_worker_audit[0].name == "plasurf-worker-audit"
+    condition     = google_cloud_run_v2_job_iam_member.scheduler_worker["audit"].role == "roles/run.invoker" && google_cloud_run_v2_job_iam_member.scheduler_worker["audit"].name == "plasurf-worker-audit"
     error_message = "일정 계정의 권한"
   }
+}
+
+run "worker_media_job" {
+  command = plan
+  variables {
+    enable_database         = true
+    enable_media_processor  = true
+    media_processor_image   = "media:1"
+    uploads_bucket_name     = "uploads-x"
+    media_bucket_name       = "media-x"
+    enable_worker_media_job = true
+    worker_image            = "worker:1"
+  }
+  assert {
+    condition     = join(",", keys(google_cloud_run_v2_job.worker)) == "media" && join(",", keys(google_cloud_scheduler_job.worker)) == "media" && join(",", keys(google_service_account.worker)) == "media"
+    error_message = "켜지 않은 작업 생성"
+  }
+  assert {
+    condition     = join(",", keys(google_secret_manager_secret_iam_member.reader)) == "db-password-media media,db-password-worker worker_media"
+    error_message = "비밀값 권한 범위"
+  }
+  assert {
+    condition     = join(",", [for m in google_storage_bucket_iam_member.worker_delete_media : m.bucket]) == "media-x,uploads-x" && toset(google_project_iam_custom_role.object_deleter[0].permissions) == toset(["storage.objects.delete", "storage.objects.list"]) && length(google_storage_bucket_iam_member.worker_create_audit) == 0
+    error_message = "버킷 권한 범위"
+  }
+  assert {
+    condition     = join(" ", google_cloud_run_v2_job.worker["media"].template[0].template[0].containers[0].args) == "media" && google_cloud_run_v2_job.worker["media"].template[0].template[0].timeout == "240s" && google_cloud_run_v2_job.worker["media"].template[0].template[0].max_retries == 0
+    error_message = "작업 종류, 제한 시간 또는 재시도"
+  }
+  assert {
+    condition     = jsonencode({ for e in google_cloud_run_v2_job.worker["media"].template[0].template[0].containers[0].env : e.name => e.value if endswith(e.name, "_BUCKET") }) == jsonencode({ MEDIA_BUCKET = "media-x", UPLOADS_BUCKET = "uploads-x" })
+    error_message = "버킷 환경 변수"
+  }
+  assert {
+    condition     = google_cloud_scheduler_job.worker["media"].schedule == "*/10 * * * *" && google_cloud_scheduler_job.worker["media"].http_target[0].uri == "https://run.googleapis.com/v2/projects/test-project/locations/asia-northeast3/jobs/plasurf-worker-media:run" && google_cloud_run_v2_job_iam_member.scheduler_worker["media"].name == "plasurf-worker-media"
+    error_message = "실행 일정"
+  }
+}
+
+run "both_workers" {
+  command = plan
+  variables {
+    enable_database         = true
+    enable_media_processor  = true
+    media_processor_image   = "media:1"
+    uploads_bucket_name     = "uploads-x"
+    media_bucket_name       = "media-x"
+    enable_audit_bucket     = true
+    audit_bucket_name       = "audit-x"
+    enable_worker_audit_job = true
+    enable_worker_media_job = true
+    worker_image            = "worker:1"
+  }
+  assert {
+    condition     = jsonencode({ for task, account in google_service_account.worker : task => account.account_id }) == jsonencode({ audit = "plasurf-worker-audit", media = "plasurf-worker-media" }) && length(google_service_account.scheduler) == 1 && length(google_cloud_run_v2_job_iam_member.scheduler_worker) == 2
+    error_message = "작업별 계정 또는 일정 권한"
+  }
+}
+
+run "reject_worker_media_without_buckets" {
+  command = plan
+  variables {
+    enable_database         = true
+    enable_worker_media_job = true
+    worker_image            = "w:1"
+  }
+  expect_failures = [var.enable_worker_media_job]
+}
+
+run "reject_worker_media_without_image" {
+  command = plan
+  variables {
+    enable_database         = true
+    enable_media_processor  = true
+    media_processor_image   = "media:1"
+    uploads_bucket_name     = "uploads-x"
+    media_bucket_name       = "media-x"
+    enable_worker_media_job = true
+  }
+  expect_failures = [var.worker_image]
 }
 
 run "audit_bucket_only" {
@@ -351,7 +431,7 @@ run "audit_bucket_only" {
     audit_bucket_name   = "audit-x"
   }
   assert {
-    condition     = length(google_cloud_run_v2_job.worker_audit) == 0 && length(google_cloud_scheduler_job.worker_audit) == 0 && length(google_storage_bucket_iam_member.audit_viewer) == 0
+    condition     = length(google_cloud_run_v2_job.worker) == 0 && length(google_cloud_scheduler_job.worker) == 0 && length(google_storage_bucket_iam_member.audit_viewer) == 0
     error_message = "버킷만 켰는데 작업이나 권한 생성"
   }
 }
@@ -748,7 +828,7 @@ run "full" {
     worker_image               = "worker:1"
   }
   assert {
-    condition     = jsonencode({ for e in google_cloud_run_v2_job.worker_audit[0].template[0].template[0].containers[0].env : e.name => length(e.value_source) > 0 ? "${e.value_source[0].secret_key_ref[0].secret}:${e.value_source[0].secret_key_ref[0].version}" : e.value }) == jsonencode({ AUDIT_BUCKET = "audit-x", DB_PASSWORD = "plasurf-db-password-worker:1", DB_URL = "postgresql://10.0.0.3:5432/plasurf?sslmode=require", DB_USERNAME = "plasurf_worker" })
+    condition     = jsonencode({ for e in google_cloud_run_v2_job.worker["audit"].template[0].template[0].containers[0].env : e.name => length(e.value_source) > 0 ? "${e.value_source[0].secret_key_ref[0].secret}:${e.value_source[0].secret_key_ref[0].version}" : e.value }) == jsonencode({ AUDIT_BUCKET = "audit-x", DB_PASSWORD = "plasurf-db-password-worker:1", DB_URL = "postgresql://10.0.0.3:5432/plasurf?sslmode=require", DB_USERNAME = "plasurf_worker" })
     error_message = "감사 전송 Job 환경 변수"
   }
   assert {

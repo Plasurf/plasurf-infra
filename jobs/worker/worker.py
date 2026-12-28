@@ -8,9 +8,10 @@ import psycopg
 from google.auth.exceptions import GoogleAuthError
 
 import audit
+import media
 from common import ConfigError, connect, log
 
-TASKS = {"audit": audit.run}
+TASKS = {"audit": audit.run, "media": media.run}
 
 
 def main(argv: list[str]) -> int:

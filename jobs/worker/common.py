@@ -7,8 +7,19 @@ from dataclasses import dataclass
 from datetime import timedelta
 
 import psycopg
+from google.api_core.exceptions import GoogleAPIError
+from google.auth.exceptions import GoogleAuthError
+from requests.exceptions import RequestException
 
 CONNECT_ATTEMPTS = 5
+# 한 번에 맡을 건수
+CLAIM_SIZE = 50
+# 새 건을 시작할 수 있는 시간. worker.tf의 실행 제한 시간은 이 값에 접속과 마지막 건의 처리 시간을 더한 것보다 길어야 한다.
+RUN_SECONDS = 150
+# 실행 제한 시간보다 길게 두어 실행 중인 건을 다른 실행이 가져가지 않게 한다.
+LEASE = timedelta(minutes=5)
+# Cloud Storage 요청이 실패할 때 나는 예외
+STORAGE_ERRORS = (GoogleAPIError, GoogleAuthError, RequestException)
 
 
 class ConfigError(Exception):
