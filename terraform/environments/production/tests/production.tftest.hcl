@@ -31,7 +31,7 @@ variables {
 run "defaults_off" {
   command = plan
   assert {
-    condition     = length(google_secret_manager_secret.app) == 0 && length(google_secret_manager_secret_version.generated) == 0 && length(google_cloud_run_v2_service.api) == 0 && length(google_cloud_run_v2_job.migrate) == 0 && length(google_cloud_run_v2_job.consent) == 0 && length(google_cloud_run_v2_job.first_owner) == 0 && length(google_iam_workload_identity_pool.github) == 0 && length(google_service_account.image_push) == 0
+    condition     = length(google_secret_manager_secret.app) == 0 && length(google_secret_manager_secret_version.generated) == 0 && length(google_cloud_run_v2_service.api) == 0 && length(google_cloud_run_v2_job.migrate) == 0 && length(google_cloud_run_v2_job.consent) == 0 && length(google_cloud_run_v2_job.first_owner) == 0 && length(google_iam_workload_identity_pool.github) == 0 && length(google_service_account.image_push) == 0 && length(google_storage_bucket.audit) == 0 && length(google_cloud_run_v2_job.worker_audit) == 0 && length(google_cloud_scheduler_job.worker_audit) == 0
     error_message = "기본값에서 생성됨"
   }
   assert {
@@ -305,6 +305,103 @@ run "reject_consent_without_image" {
     enable_consent_job  = true
   }
   expect_failures = [var.consent_image]
+}
+
+run "worker_audit_job" {
+  command = plan
+  variables {
+    enable_database         = true
+    enable_audit_bucket     = true
+    audit_bucket_name       = "audit-x"
+    audit_bucket_viewers    = ["group:ops@example.com"]
+    enable_worker_audit_job = true
+    worker_image            = "worker:1"
+  }
+  assert {
+    condition     = join(",", keys(google_secret_manager_secret_iam_member.reader)) == "db-password-worker worker_audit"
+    error_message = "비밀값 권한 범위"
+  }
+  assert {
+    condition     = google_storage_bucket_iam_member.worker_create_audit[0].bucket == "audit-x" && google_storage_bucket_iam_member.worker_create_audit[0].role == "roles/storage.objectCreator" && join(",", [for m in google_storage_bucket_iam_member.audit_viewer : "${m.bucket}/${m.member}/${m.role}"]) == "audit-x/group:ops@example.com/roles/storage.objectViewer"
+    error_message = "버킷 권한 범위"
+  }
+  assert {
+    condition     = google_storage_bucket.audit[0].retention_policy[0].retention_period == "31622400" && !coalesce(google_storage_bucket.audit[0].retention_policy[0].is_locked, false) && one(one(google_storage_bucket.audit[0].lifecycle_rule).condition).age == 366 && google_storage_bucket.audit[0].soft_delete_policy[0].retention_duration_seconds == 0 && google_storage_bucket.audit[0].public_access_prevention == "enforced"
+    error_message = "보관 기간 또는 공개 설정"
+  }
+  assert {
+    condition     = join(" ", google_cloud_run_v2_job.worker_audit[0].template[0].template[0].containers[0].args) == "audit" && google_cloud_run_v2_job.worker_audit[0].template[0].template[0].timeout == "240s" && google_cloud_run_v2_job.worker_audit[0].template[0].template[0].max_retries == 0
+    error_message = "작업 종류, 제한 시간 또는 재시도"
+  }
+  assert {
+    condition     = google_cloud_scheduler_job.worker_audit[0].schedule == "*/5 * * * *" && google_cloud_scheduler_job.worker_audit[0].http_target[0].uri == "https://run.googleapis.com/v2/projects/test-project/locations/asia-northeast3/jobs/plasurf-worker-audit:run"
+    error_message = "실행 일정"
+  }
+  assert {
+    condition     = google_cloud_run_v2_job_iam_member.scheduler_worker_audit[0].role == "roles/run.invoker" && google_cloud_run_v2_job_iam_member.scheduler_worker_audit[0].name == "plasurf-worker-audit"
+    error_message = "일정 계정의 권한"
+  }
+}
+
+run "audit_bucket_only" {
+  command = plan
+  variables {
+    enable_audit_bucket = true
+    audit_bucket_name   = "audit-x"
+  }
+  assert {
+    condition     = length(google_cloud_run_v2_job.worker_audit) == 0 && length(google_cloud_scheduler_job.worker_audit) == 0 && length(google_storage_bucket_iam_member.audit_viewer) == 0
+    error_message = "버킷만 켰는데 작업이나 권한 생성"
+  }
+}
+
+run "reject_worker_audit_without_bucket" {
+  command = plan
+  variables {
+    enable_database         = true
+    enable_worker_audit_job = true
+    worker_image            = "w:1"
+  }
+  expect_failures = [var.enable_worker_audit_job]
+}
+
+run "reject_worker_audit_without_db" {
+  command = plan
+  variables {
+    enable_audit_bucket     = true
+    audit_bucket_name       = "a"
+    enable_worker_audit_job = true
+    worker_image            = "w:1"
+  }
+  expect_failures = [var.enable_worker_audit_job]
+}
+
+run "reject_worker_without_image" {
+  command = plan
+  variables {
+    enable_database         = true
+    enable_audit_bucket     = true
+    audit_bucket_name       = "audit-x"
+    enable_worker_audit_job = true
+  }
+  expect_failures = [var.worker_image]
+}
+
+run "reject_shared_audit_bucket" {
+  command = plan
+  variables {
+    enable_legal_bucket = true
+    legal_bucket_name   = "same"
+    enable_audit_bucket = true
+    audit_bucket_name   = "same"
+  }
+  expect_failures = [var.audit_bucket_name]
+}
+
+run "reject_public_audit_viewer" {
+  command = plan
+  variables { audit_bucket_viewers = ["allAuthenticatedUsers"] }
+  expect_failures = [var.audit_bucket_viewers]
 }
 
 run "reject_public_operator" {
@@ -587,7 +684,7 @@ run "generated_secrets" {
     secret_generations = { "db-password-member" = 2 }
   }
   assert {
-    condition     = join(",", keys(google_secret_manager_secret_version.generated)) == "admin-login-throttle-hmac-key,admin-password-reset-hmac-key,db-password-admin,db-password-consent,db-password-media,db-password-member,db-password-migrate,member-access-token-signing-key,member-email-code-hmac-key,member-login-throttle-hmac-key,member-password-reset-hmac-key"
+    condition     = join(",", keys(google_secret_manager_secret_version.generated)) == "admin-login-throttle-hmac-key,admin-password-reset-hmac-key,db-password-admin,db-password-consent,db-password-media,db-password-member,db-password-migrate,db-password-worker,member-access-token-signing-key,member-email-code-hmac-key,member-login-throttle-hmac-key,member-password-reset-hmac-key"
     error_message = "자동으로 만드는 비밀값 목록"
   }
   assert {
@@ -644,6 +741,14 @@ run "full" {
     legal_bucket_name          = "legal-x"
     oauth_google_client_id     = "gid"
     secret_versions            = { "db-password-member" = "3" }
+    enable_audit_bucket        = true
+    audit_bucket_name          = "audit-x"
+    enable_worker_audit_job    = true
+    worker_image               = "worker:1"
+  }
+  assert {
+    condition     = jsonencode({ for e in google_cloud_run_v2_job.worker_audit[0].template[0].template[0].containers[0].env : e.name => length(e.value_source) > 0 ? "${e.value_source[0].secret_key_ref[0].secret}:${e.value_source[0].secret_key_ref[0].version}" : e.value }) == jsonencode({ AUDIT_BUCKET = "audit-x", DB_PASSWORD = "plasurf-db-password-worker:1", DB_URL = "postgresql://10.0.0.3:5432/plasurf?sslmode=require", DB_USERNAME = "plasurf_worker" })
+    error_message = "감사 전송 Job 환경 변수"
   }
   assert {
     condition     = length(google_compute_target_https_proxy.web[0].ssl_certificates) == 3 && join(",", sort(flatten([for r in google_compute_url_map.web[0].host_rule : r.hosts]))) == "admin.plasurf.com,api.plasurf.com"

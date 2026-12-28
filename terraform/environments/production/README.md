@@ -1,6 +1,6 @@
 # 운영 Terraform 구성
 
-서울 리전의 VPC와 서브넷, Artifact Registry, 선택적인 Cloud SQL·웹·회원 API·관리자 API·migrate Job·동의 문서 등록 Job·media-processor를 정의한다. 실제 GCP에는 선택 기능을 모두 끈 공통 리소스만 적용했다.
+서울 리전의 VPC와 서브넷, Artifact Registry, 선택적인 Cloud SQL·웹·회원 API·관리자 API·migrate Job·동의 문서 등록 Job·감사 이벤트 전송 Job·media-processor를 정의한다. 실제 GCP에는 선택 기능을 모두 끈 공통 리소스만 적용했다.
 
 ## 파일
 
@@ -16,6 +16,8 @@
 - `api.tf`: 회원 API Cloud Run 서비스
 - `legal.tf`: 동의 문서 원문 버킷과 회원 API의 읽기 권한
 - `consent.tf`: 동의 문서 등록 Job과 운영자의 실행 권한
+- `audit.tf`: 감사 이벤트 보관 버킷과 운영자의 읽기 권한
+- `worker.tf`: 주기 작업 Job과 실행 일정
 - `admin_api.tf`: 관리자 API Cloud Run 서비스와 관리자 링크 토큰의 로그 제외
 - `first_owner.tf`: 최초 `OWNER` 발급 Job과 운영자의 실행 권한
 - `storage_signer.tf`: 회원 API와 관리자 API의 사진 서명 URL 전용 계정과 버킷 권한
@@ -39,7 +41,7 @@
 
 | 저장소 | 워크플로 파일 | 브랜치 |
 |---|---|---|
-| `plasurf-infra` (마이그레이션) | `ci.yml` | `main` |
+| `plasurf-infra` (마이그레이션, worker) | `ci.yml` | `main` |
 | `plasurf-api` | `image.yml` | `dev` |
 | `plasurf-admin-api` | `image.yml` | `main` |
 | `plasurf-web` | `image.yml` | `main` |
@@ -52,7 +54,7 @@
 3. 같은 저장소의 **변수** `GCP_IMAGE_PUSH`를 `true`로 등록한다. 등록하기 전에는 업로드 작업을 건너뛴다.
 4. `plasurf-infra`는 Actions에서 CI를 main으로 직접 실행하고 결과 요약의 digest를 확인한다. 앱 저장소는 각 저장소의 배포 문서를 따른다.
 
-마이그레이션 이미지의 태그는 `migrations/Dockerfile`이나 `migrations/sql/`을 마지막으로 바꾼 커밋이다. 같은 태그가 있으면 다시 만들지 않는다. 태그는 옮길 수 있으므로 [실행할 때](#운영-db-마이그레이션)는 결과 요약의 커밋과 digest를 함께 지정한다.
+마이그레이션 이미지의 태그는 `migrations/Dockerfile`이나 `migrations/sql/`을 마지막으로 바꾼 커밋이다. 같은 태그가 있으면 다시 만들지 않는다. worker 이미지의 태그는 `jobs/worker/`의 Dockerfile, 의존성, 실행 코드를 마지막으로 바꾼 커밋이다. 태그는 옮길 수 있으므로 [실행할 때](#운영-db-마이그레이션)는 결과 요약의 커밋과 digest를 함께 지정한다.
 
 ## 앱 배포 계정
 
@@ -92,7 +94,7 @@ DB를 바꿀 때마다 아래 순서로 실행한다.
 
 직접 등록할 비밀값과 DB 역할이 있어야 Job과 서비스가 동작하므로 나눠 적용한다.
 
-1. `enable_database = true`로 Cloud SQL과 비밀값 항목을 만든다. 내부에서만 쓰는 11개(`db-password-*`, 토큰 서명 키, 이메일 코드·로그인 제한·비밀번호 재설정 HMAC 키)는 무작위 값까지 등록된다.
+1. `enable_database = true`로 Cloud SQL과 비밀값 항목을 만든다. 내부에서만 쓰는 12개(`db-password-*`, 토큰 서명 키, 이메일 코드·로그인 제한·비밀번호 재설정 HMAC 키)는 무작위 값까지 등록된다.
 2. 나머지 항목은 필요할 때 첫 버전을 직접 등록한다. 소셜 로그인 비밀은 해당 클라이언트 ID를 입력할 때만 필요하다. `member-storage-hmac-*`와 `admin-storage-hmac-*`는 [사진 서명](#사진-서명), `admin-sgis-consumer-*`는 [SGIS 연결](#sgis-연결)을 켜기 전에 등록한다. `admin-resend-api-key`는 [관리자 메일 발송](#관리자-메일-발송)을 켜기 전에, `admin-first-owner-email`은 [최초 OWNER 발급](#최초-owner-발급) 전에 등록하고, `member-resend-api-key`는 아직 서비스에 연결하지 않는다.
 3. DB의 `postgres` 계정으로 접속해 역할을 만든다. 비밀번호는 Secret Manager의 `plasurf-db-password-*`에 등록된 값을 사용한다. Cloud SQL API나 콘솔에서 만든 사용자는 `cloudsqlsuperuser` 권한을 받으므로 SQL로 만든다.
 
@@ -102,6 +104,7 @@ DB를 바꿀 때마다 아래 순서로 실행한다.
    CREATE ROLE plasurf_admin LOGIN PASSWORD 'ADMIN_PASSWORD';
    CREATE ROLE plasurf_consent LOGIN PASSWORD 'CONSENT_PASSWORD';
    CREATE ROLE plasurf_media LOGIN PASSWORD 'MEDIA_PASSWORD';
+   CREATE ROLE plasurf_worker LOGIN PASSWORD 'WORKER_PASSWORD';
    GRANT plasurf_migrate TO postgres;
    ALTER DATABASE plasurf OWNER TO plasurf_migrate;
    ```
@@ -222,10 +225,20 @@ Terraform이 만든 값은 두 단계로 바꾼다. 새 값을 만드는 것만�
 
 입력 기준은 [CLI 안내](../../../jobs/consent/README.md)를 따른다. 버킷에 원문을 올리는 권한과 로그를 읽는 권한(`roles/logging.viewer`)은 이 구성에서 부여하지 않는다. 실행 권한이 있으면 환경 변수도 바꿔 실행할 수 있어 `plasurf_consent` 비밀번호가 외부로 나갈 수 있으므로, 지정된 운영자에게만 준다.
 
+## 감사 이벤트 전송
+
+`plasurf-worker-audit` Job이 5분마다 `audit_outbox`의 감사 이벤트를 `audit` 버킷에 보낸다. 동작은 [worker 안내](../../../jobs/worker/README.md#감사-이벤트-전송)에 있다.
+
+1. DB에 `plasurf_worker` 역할을 만들고 마이그레이션을 실행한다. 역할을 나중에 만들었다면 migrate Job을 다시 실행해야 권한이 부여된다.
+2. `audit_bucket_name`과 `audit_bucket_viewers`를 지정하고 `enable_audit_bucket = true`로 적용한다. **저장한 기록은 366일 동안 지울 수 없으므로** 시험용 파일을 올리지 않는다. 보관 정책은 아직 잠그지 않아 버킷 관리자가 바꿀 수 있다.
+3. CI 결과 요약의 digest를 `worker_image`에 `.../worker@sha256:...` 형식으로 지정하고 `enable_worker_audit_job = true`로 적용한다. 일정이 바로 시작된다. 이미지는 Terraform이 관리하므로 새 버전도 이 값을 바꿔 적용한다.
+4. 관리자 초대처럼 감사 이벤트가 생기는 동작을 한 번 하고, 5분 뒤 Job이 성공했는지와 버킷에 파일이 생겼는지 확인한다.
+5. 같은 이벤트를 다시 보내도 성공하는지 확인한다. worker에는 덮어쓰기 권한이 없어, 파일이 이미 있을 때 Cloud Storage가 `412`가 아니라 `403`으로 답하면 재전송이 계속 실패한다. 공식 문서에 어느 쪽인지 나와 있지 않다. DB 담당자가 확인용 이벤트 한 건의 `published_at`을 비우고 다음 실행 결과를 본다.
+
 ## 현재 범위와 미완료 사항
 
 - 모든 선택적 서비스는 기본적으로 꺼져 있다. 기본 구성은 API 활성화, VPC·서브넷, Artifact Registry를 포함하며 적용 시 리소스가 생긴다.
-- 이미지 저장소 `plasurf-images`는 이 구성에서만 관리한다. 30일이 지난 이미지는 정리하고 이미지별 최근 10개는 남긴다. 이 저장소의 CI는 마이그레이션 이미지만 올리고 앱 이미지는 각 앱 저장소에서 올린다. 배포에는 검증된 이미지 digest를 사용한다.
+- 이미지 저장소 `plasurf-images`는 이 구성에서만 관리한다. 30일이 지난 이미지는 정리하고 이미지별 최근 10개는 남긴다. 이 저장소의 CI는 마이그레이션과 worker 이미지만 올리고 앱 이미지는 각 앱 저장소에서 올린다. 배포에는 검증된 이미지 digest를 사용한다.
 - 웹 이미지는 입력값이며 실제 빌드·레지스트리 업로드는 별도다. 회원 웹 로드밸런서는 별도 플래그로 켠다. DNS A 레코드를 출력 IP로 설정해야 관리형 인증서가 발급된다. URL map은 회원 웹과 선택적인 회원 API를 도메인으로 나눈다.
 - 공개 서비스에는 `allUsers` 권한을 주지 않는다. 조직 정책(`iam.allowedPolicyMemberDomains`)이 조직 밖 주체에 권한을 주는 것을 막기 때문이다. 대신 로드밸런서에 도메인을 연결할 때 서비스의 호출 권한 검사를 끈다(`invoker_iam_disabled`). ingress 제한은 그대로여서 로드밸런서와 내부 요청만 들어온다. 실제 GCP에서는 아직 확인하지 않았다.
 - **관리자 도메인은 아직 공개하지 않는다.** 관리자 웹은 `VITE_API_MODE=http`로 빌드하면 실제 API를 사용하지만, 기본값은 mock이고 이미지를 만드는 Dockerfile이 아직 없다. `enable_admin_load_balancer`를 켜면 `admin.plasurf.com/api/*`는 관리자 API로, 나머지는 관리자 웹으로 보낸다. 관리자 웹의 `/invitation`과 `/password-reset/confirm` 응답에는 웹 이미지에서 `Referrer-Policy: no-referrer`를 적용해야 한다.
@@ -234,7 +247,7 @@ Terraform이 만든 값은 두 단계로 바꾼다. 새 값을 만드는 것만�
 - 이미지 처리기(media-processor)는 기본 비활성화다. 내부 ingress와 인증 필수이며, 1 vCPU·2GiB 인스턴스가 한 번에 한 건을 처리하고 요청은 75초로 제한한다. 업로드 버킷의 CORS는 `PUT`과 `Content-Type`·`x-goog-content-length-range` 헤더만 허용하므로 API가 발급하는 업로드 메서드·헤더와 맞춰야 한다. 실패한 알림은 10~60초 간격으로 다시 보낸다. 명세에 값이 없어 전체 처리 시한 5분에 맞춘 제안값이다. 운영에서 변환을 확인한 뒤 `media` 버킷 권한을 생성과 조회로 줄인다. 데드레터와 알림은 아직 없다.
 - 회원 API는 아직 메일을 보낼 수 없어 이메일 가입 인증을 완료할 수 없다. 앱에 Resend 발송기가 추가되면 키와 발송 설정을 연결한다. 관리자 API의 메일 발송은 `enable_admin_email`로 켠다. 꺼져 있으면 초대·비밀번호 재설정 메일은 늘 실패로 기록된다.
 - 회원 API와 이미지 처리기는 켜면 앱 지표를 60초마다 보낸다. 서비스를 켠 뒤 Cloud Monitoring의 측정항목 탐색기에서 `plasurf.mail.sends`와 `hikaricp.connections.active`가 보이는지 확인한다. 앱 로그에 `지표를 보내지 못했다`가 이어지면 `reason`을 확인한다. 권한을 준 직후의 `HTTP_403`은 반영을 기다리면 사라질 수 있다. 관리자 API의 지표와 알림 규칙, 업타임 체크는 아직 없다.
-- 미디어 처리 외 워커, evidence·audit 버킷, 회원 API의 Resend 연결은 아직 구현하지 않았다.
+- 주기 작업은 감사 이벤트 전송만 있다. 파일 삭제, 계정 파기, 만료 정리, 적체 집계와 worker의 앱 지표, evidence 버킷, 회원 API의 Resend 연결은 아직 구현하지 않았다.
 - 서브넷은 자동 격리 경계가 아니다. API와 워커를 추가할 때 서비스 계정·DB 계정·네트워크 송신 정책을 함께 설정한다.
 
 ## 가비아에서 Cloud DNS로 이전

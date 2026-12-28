@@ -1,4 +1,4 @@
-# PR과 main에서 실행하는 검사. main에서는 검사를 통과하면 마이그레이션 이미지를 올린다. 배포는 하지 않는다.
+# PR과 main에서 실행하는 검사. main에서는 검사를 통과하면 마이그레이션과 worker 이미지를 올린다. 배포는 하지 않는다.
 # 파일 이름을 바꾸면 terraform/environments/production/github.tf의 허용 목록도 바꾼다.
 name: CI
 
@@ -78,11 +78,21 @@ jobs:
       - run: docker build -t plasurf-consent .
       - run: docker run --rm -v "$PWD/test_consent.py:/app/test_consent.py:ro" --entrypoint python plasurf-consent -m unittest -v
 
-  migrate-image:
-    name: 마이그레이션 이미지 업로드
+  worker:
+    name: worker 검사
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - run: jobs/worker/tests/run.sh
+
+  images:
+    name: 이미지 업로드
     # GCP 연결을 준비한 뒤 저장소 변수 GCP_IMAGE_PUSH를 true로 두면 실행한다.
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.GCP_IMAGE_PUSH == 'true'
-    needs: [terraform, migrations, consent]
+    needs: [terraform, migrations, consent, worker]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -108,6 +118,10 @@ jobs:
         env:
           TOKEN: ${{ steps.auth.outputs.access_token }}
           REPOSITORY: ${{ secrets.GCP_IMAGE_REPOSITORY }}
-      - run: .github/scripts/push-migrate-image.sh "$REPOSITORY/migrate"
+      # 마이그레이션의 경로는 check-migrate-request.sh와 같아야 한다.
+      - run: .github/scripts/push-image.sh "$REPOSITORY/migrate" migrations migrations/Dockerfile migrations/sql
+        env:
+          REPOSITORY: ${{ secrets.GCP_IMAGE_REPOSITORY }}
+      - run: .github/scripts/push-image.sh "$REPOSITORY/worker" jobs/worker jobs/worker/Dockerfile jobs/worker/requirements.txt ':(glob)jobs/worker/*.py'
         env:
           REPOSITORY: ${{ secrets.GCP_IMAGE_REPOSITORY }}

@@ -258,6 +258,52 @@ variable "consent_job_operators" {
   }
 }
 
+variable "enable_audit_bucket" {
+  description = "감사 이벤트 보관 버킷 생성 여부"
+  type        = bool
+  default     = false
+}
+
+variable "audit_bucket_name" {
+  description = "감사 이벤트 보관 버킷 이름. 전역 고유 이름이어야 한다."
+  type        = string
+  default     = ""
+  validation {
+    condition     = !var.enable_audit_bucket || (trimspace(var.audit_bucket_name) != "" && !contains([var.uploads_bucket_name, var.media_bucket_name, var.legal_bucket_name], var.audit_bucket_name))
+    error_message = "audit 버킷을 활성화하려면 다른 버킷과 겹치지 않는 audit_bucket_name이 필요합니다."
+  }
+}
+
+variable "audit_bucket_viewers" {
+  description = "감사 이벤트를 읽을 운영자. user:, group:, serviceAccount: 형식으로 지정한다."
+  type        = set(string)
+  default     = []
+  validation {
+    condition     = alltrue([for member in var.audit_bucket_viewers : can(regex("^(user|group|serviceAccount):[^@\\s]+@[^@\\s]+$", member))])
+    error_message = "운영자는 user:, group:, serviceAccount:로 시작하는 이메일이어야 합니다."
+  }
+}
+
+variable "enable_worker_audit_job" {
+  description = "감사 이벤트 전송 Job과 5분 주기 일정 생성 여부. plasurf_worker 역할 생성과 마이그레이션 뒤에 켠다."
+  type        = bool
+  default     = false
+  validation {
+    condition     = !var.enable_worker_audit_job || (var.enable_database && var.enable_audit_bucket)
+    error_message = "감사 이벤트 전송 Job을 활성화하려면 enable_database와 enable_audit_bucket이 필요합니다."
+  }
+}
+
+variable "worker_image" {
+  description = "jobs/worker/Dockerfile로 빌드한 이미지 URI. 주기 작업이 함께 쓴다."
+  type        = string
+  default     = ""
+  validation {
+    condition     = !var.enable_worker_audit_job || trimspace(var.worker_image) != ""
+    error_message = "주기 작업을 활성화하려면 worker_image를 지정하세요."
+  }
+}
+
 variable "upload_cors_origins" {
   description = "uploads 버킷에 서명 URL로 직접 업로드할 수 있는 웹 출처"
   type        = list(string)
