@@ -43,6 +43,10 @@ flowchart LR
     consent -. 동의 문서 읽기 .-> legal
     consent -. Direct VPC egress .-> subnets
     owner -. Direct VPC egress .-> subnets
+    scheduler[Cloud Scheduler\n5분마다] -.-> audit[감사 이벤트 전송 Job]
+    audit -. 기록 생성 .-> auditbucket[감사 이벤트 버킷]
+    audit -. Direct VPC egress .-> subnets
+    secrets -.-> audit
     secrets -.-> consent
     secrets -.-> owner
     secrets -.-> api
@@ -59,6 +63,7 @@ flowchart LR
 | 회원 웹 로드밸런서 | 외부 HTTPS 로드밸런서, 고정 IP, 관리형 인증서, HTTP→HTTPS 리디렉션. 회원 웹 활성화 필요 | 비활성화 |
 | 회원 API | Cloud Run 서비스와 전용 서비스 계정, 로드밸런서의 API 도메인 경로와 인증서. 데이터베이스 활성화 필요 | 비활성화 |
 | 동의 문서 | 원문 버킷과 회원 API의 읽기 권한. 수동으로 실행하는 등록 Job과 운영자의 실행 권한은 데이터베이스와 버킷 활성화 필요 | 비활성화 |
+| 감사 이벤트 | 보관 버킷과 운영자의 읽기 권한, 5분마다 실행하는 전송 Job과 일정. Job은 데이터베이스와 버킷 활성화 필요 | 비활성화 |
 | 비밀값 | Secret Manager 항목과 실행 주체별 읽기 권한. 데이터베이스와 함께 생성하며 내부용 값은 자동 생성, 외부에서 받는 값은 직접 등록 | 비활성화 |
 | 마이그레이션 | Flyway를 실행하는 Cloud Run Job과 전용 서비스 계정. 데이터베이스 활성화 필요 | 비활성화 |
 | 관리자 API | Cloud Run 서비스와 전용 서비스 계정. 데이터베이스 활성화 필요 | 비활성화 |
