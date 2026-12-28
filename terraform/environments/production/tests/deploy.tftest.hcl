@@ -196,6 +196,13 @@ run "deploy_accounts" {
     condition     = alltrue([for app, m in google_service_account_iam_member.deploy_runtime : m.service_account_id == "projects/test-project/serviceAccounts/${app}@test-project.iam.gserviceaccount.com" && m.role == "roles/iam.serviceAccountUser"]) && length(google_service_account_iam_member.deploy_runtime) == 4
     error_message = "다른 앱의 실행 계정 사용 가능"
   }
+  assert {
+    condition = { for k, m in google_project_iam_member.metrics_writer : k => [m.project, m.role, m.member] } == {
+      api   = ["test-project", "roles/telemetry.metricsWriter", google_service_account.api[0].member]
+      media = ["test-project", "roles/telemetry.metricsWriter", "serviceAccount:media-processor@test-project.iam.gserviceaccount.com"]
+    }
+    error_message = "실행 계정별 지표 쓰기 권한"
+  }
   # 위의 두 검사가 앱마다 자기 서비스와 실행 계정만 허용하므로, 이미지 처리기 권한은 아래 두 개뿐이다.
   assert {
     condition     = [for m in google_cloud_run_v2_service_iam_member.deploy_media : [m.name, m.role, m.member]] == [["media-processor", "roles/run.developer", "serviceAccount:plasurf-api-deploy@test-project.iam.gserviceaccount.com"]]

@@ -34,6 +34,14 @@ run "defaults_off" {
     condition     = length(google_secret_manager_secret.app) == 0 && length(google_secret_manager_secret_version.generated) == 0 && length(google_cloud_run_v2_service.api) == 0 && length(google_cloud_run_v2_job.migrate) == 0 && length(google_cloud_run_v2_job.consent) == 0 && length(google_cloud_run_v2_job.first_owner) == 0 && length(google_iam_workload_identity_pool.github) == 0 && length(google_service_account.image_push) == 0
     error_message = "기본값에서 생성됨"
   }
+  assert {
+    condition     = length(google_project_iam_member.metrics_writer) == 0
+    error_message = "앱 없이 지표 쓰기 권한 생성"
+  }
+  assert {
+    condition     = length(setintersection(keys(google_project_service.api), ["monitoring.googleapis.com", "telemetry.googleapis.com"])) == 2
+    error_message = "앱 지표를 받을 API가 빠짐"
+  }
 }
 
 run "github_image_push" {
@@ -96,6 +104,18 @@ run "api_without_oauth" {
   assert {
     condition     = length([for e in google_cloud_run_v2_service.api[0].template[0].containers[0].env : e if length(e.value_source) > 0]) == 5
     error_message = "소셜 비밀이 연결됨"
+  }
+  assert {
+    condition = { for e in google_cloud_run_v2_service.api[0].template[0].containers[0].env : e.name => e.value if startswith(e.name, "PLASURF_METRICS_") } == {
+      PLASURF_METRICS_ENABLED    = "true"
+      PLASURF_METRICS_PROJECT_ID = "test-project"
+      PLASURF_METRICS_LOCATION   = "asia-northeast3"
+    }
+    error_message = "회원 API의 지표 설정"
+  }
+  assert {
+    condition     = keys(google_project_iam_member.metrics_writer) == ["api"]
+    error_message = "꺼진 이미지 처리기에 지표 쓰기 권한 생성"
   }
   assert {
     condition     = !google_cloud_run_v2_service.api[0].invoker_iam_disabled
@@ -395,8 +415,15 @@ run "media_stays_private" {
       DB_USERNAME                    = "plasurf_media"
       PLASURF_STORAGE_UPLOADS_BUCKET = "uploads-x"
       PLASURF_STORAGE_MEDIA_BUCKET   = "media-x"
+      PLASURF_METRICS_ENABLED        = "true"
+      PLASURF_METRICS_PROJECT_ID     = "test-project"
+      PLASURF_METRICS_LOCATION       = "asia-northeast3"
     }
     error_message = "이미지 처리기의 환경 변수"
+  }
+  assert {
+    condition     = keys(google_project_iam_member.metrics_writer) == ["media"]
+    error_message = "꺼진 회원 API에 지표 쓰기 권한 생성"
   }
   assert {
     condition     = { for e in google_cloud_run_v2_service.media[0].template[0].containers[0].env : e.name => e.value_source[0].secret_key_ref[0].secret if length(e.value_source) > 0 } == { DB_PASSWORD = "plasurf-db-password-media" }
