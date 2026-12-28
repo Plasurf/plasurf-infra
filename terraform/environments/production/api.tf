@@ -1,6 +1,6 @@
 # 회원 API. 같은 이미지를 media-processor와 함께 쓰고 프로필로 실행 모드를 정한다.
 locals {
-  api_env = merge({
+  api_env = merge(local.metrics_env, {
     SPRING_PROFILES_ACTIVE = "api"
     DB_URL                 = local.database_jdbc_url
     DB_USERNAME            = "plasurf_member"
@@ -128,5 +128,9 @@ resource "google_cloud_run_v2_service" "api" {
     ]
   }
 
-  depends_on = [google_secret_manager_secret_iam_member.reader, google_storage_bucket_iam_member.api_read_legal]
+  depends_on = [
+    google_project_iam_member.metrics_writer,
+    google_secret_manager_secret_iam_member.reader,
+    google_storage_bucket_iam_member.api_read_legal,
+  ]
 }

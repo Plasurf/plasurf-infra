@@ -1,13 +1,13 @@
 # 업로드한 원본을 변환하는 이미지 처리기. 회원 API와 같은 이미지를 mediaprocessor 프로필로 실행한다.
 locals {
   # DB 연결은 앱이 인스턴스당 2개로 제한한다. 최대 2대 기준 4개다.
-  media_env = var.enable_media_processor ? {
+  media_env = var.enable_media_processor ? merge(local.metrics_env, {
     SPRING_PROFILES_ACTIVE         = "mediaprocessor"
     DB_URL                         = local.database_jdbc_url
     DB_USERNAME                    = "plasurf_media"
     PLASURF_STORAGE_UPLOADS_BUCKET = google_storage_bucket.uploads[0].name
     PLASURF_STORAGE_MEDIA_BUCKET   = google_storage_bucket.media[0].name
-  } : {}
+  }) : {}
 }
 
 resource "google_service_account" "media_runtime" {
@@ -157,6 +157,7 @@ resource "google_cloud_run_v2_service" "media" {
   }
 
   depends_on = [
+    google_project_iam_member.metrics_writer,
     google_secret_manager_secret_iam_member.reader,
     google_storage_bucket_iam_member.media_read_uploads,
     google_storage_bucket_iam_member.media_write_output,
