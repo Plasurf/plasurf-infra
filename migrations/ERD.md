@@ -442,6 +442,7 @@ erDiagram
         uuid id
         uuid account_purge_job_id
         uuid owner_profile_id
+        text bucket_code
         text object_key
         text object_version
         text status
@@ -1360,13 +1361,14 @@ erDiagram
 
 ### `media_deletion_jobs`
 
-DB 참조를 정리한 뒤에도 객체 저장소의 파일 삭제를 재시도할 수 있도록 파일 키를 보관한다.
+DB 참조를 정리한 뒤에도 객체 저장소의 파일 삭제를 재시도할 수 있도록 대상 버킷과 객체 키를 보관한다.
 
 | 컬럼 | 타입 | 필수 | 설명 |
 |---|---|---|---|
 | `id` | `uuid` | 필수 | PK |
 | `account_purge_job_id` | `uuid` | 선택 | FK → `account_purge_jobs.id`. 계정 파기가 기다리는 파일 작업 |
 | `owner_profile_id` | `uuid` | 조건부 | FK → `profiles.id`. 회원 업로드 원본·표시용 파일 삭제에는 필수. 공용 장소 사진·신고 증빙에는 비움 |
+| `bucket_code` | `text` | 필수 | 삭제 대상 버킷 코드. `uploads`, `media`, `evidence`만 허용. 기존 행 이관 기간에는 값이 비어 있을 수 있음 |
 | `object_key` | `text` | 필수 | 삭제할 객체 키 |
 | `object_version` | `text` | 선택 | 삭제할 특정 객체 버전 |
 | `status` | `text` | 필수 | `QUEUED`, `RUNNING`, `RETRY_WAIT`, `COMPLETED` |
@@ -1382,6 +1384,7 @@ DB 참조를 정리한 뒤에도 객체 저장소의 파일 삭제를 재시도�
 - 계정 파기 외에도 개별 프로필 삭제, 만료된 신고 증빙 삭제, 실패한 신고 복사의 잔여 파일 정리에 쓸 수 있다. 이런 작업은 계정 파기 FK 없이 실행한다.
 - 회원 파일은 삭제 작업 등록 시 소유 프로필을 기록한다. 원본 키나 `media` 행을 정리한 뒤에도 이 연결을 유지하고, `(owner_profile_id, status)` 인덱스로 미완료 작업을 찾는다. `account_purge_job_id`가 있으면 그 계정과 소유 프로필의 계정이 일치해야 한다. 소유 연결은 파일 삭제 완료까지 지우지 않는다. 신고 증빙 사본은 원래 사진의 프로필에 귀속시키지 않고 별도 증빙 보관 조건을 적용한다.
 - 회원 파일의 삭제 대상 확정·작업 등록에서 계정과 미디어를 모두 잠글 때는 계정 → 미디어 순서를 적용한다. 계정 파기와 마지막 연결 제거가 경합해도 같은 순서를 사용한다.
+- 작업 등록 시 원본 업로드는 `uploads`, 회원·공용 장소 표시용 파일은 `media`, 신고 증빙 사본은 `evidence`로 기록한다. 버킷 코드는 환경별 실제 버킷에 매핑한다. [기존 파일 삭제 작업 이관](../../plasurf-docs/design/data-lifecycle.md#기존-파일-삭제-작업-이관)
 - 점유가 다시 할당되면 이전 `claim_token`으로 상태를 갱신할 수 없다. [작업 점유와 재시도](../../../plasurf-docs/design/data-lifecycle.md#파일-작업과-재시도)
 
 ## 7. 관리자 계정·역할·세션
