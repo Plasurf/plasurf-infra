@@ -18,6 +18,11 @@ locals {
           var.enable_evidence_bucket ? { EVIDENCE_BUCKET = google_storage_bucket.evidence[0].name } : {},
         )
       }
+      expire = {
+        enabled  = var.enable_worker_expire_job
+        schedule = "0 4 * * *"
+        env      = var.enable_evidence_bucket ? { EVIDENCE_BUCKET = google_storage_bucket.evidence[0].name } : {}
+      }
     } : task => worker if worker.enabled
   }
 }
@@ -53,6 +58,21 @@ resource "google_storage_bucket_iam_member" "worker_delete_media" {
   bucket = each.value
   role   = google_project_iam_custom_role.object_deleter[0].id
   member = google_service_account.worker["media"].member
+}
+
+# 연결되지 않은 증빙 사본을 찾을 목록만 본다. 삭제는 media 작업이 한다.
+resource "google_project_iam_custom_role" "object_lister" {
+  count       = var.enable_evidence_bucket ? 1 : 0
+  role_id     = "plasurfObjectLister"
+  title       = "Plasurf object lister"
+  permissions = ["storage.objects.list"]
+}
+
+resource "google_storage_bucket_iam_member" "worker_list_evidence" {
+  count  = var.enable_evidence_bucket ? 1 : 0
+  bucket = google_storage_bucket.evidence[0].name
+  role   = google_project_iam_custom_role.object_lister[0].id
+  member = google_service_account.worker["expire"].member
 }
 
 resource "google_cloud_run_v2_job" "worker" {
@@ -119,7 +139,7 @@ resource "google_cloud_run_v2_job" "worker" {
     }
   }
 
-  depends_on = [google_secret_manager_secret_iam_member.reader, google_storage_bucket_iam_member.worker_create_audit, google_storage_bucket_iam_member.worker_delete_media]
+  depends_on = [google_secret_manager_secret_iam_member.reader, google_storage_bucket_iam_member.worker_create_audit, google_storage_bucket_iam_member.worker_delete_media, google_storage_bucket_iam_member.worker_list_evidence]
 }
 
 # 일정에 따라 Job을 시작하는 계정. 인자와 환경 변수는 바꿀 수 없다.

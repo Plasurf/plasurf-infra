@@ -8,7 +8,7 @@ locals {
     "db-password-admin"               = ["admin_api", "first_owner"]
     "db-password-consent"             = ["consent"]
     "db-password-media"               = ["media"]
-    "db-password-worker"              = ["worker_audit", "worker_media"]
+    "db-password-worker"              = ["worker_audit", "worker_expire", "worker_media"]
     "member-access-token-signing-key" = ["api"]
     "member-email-code-hmac-key"      = ["api"]
     "member-login-throttle-hmac-key"  = ["api"]
