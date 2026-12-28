@@ -14,6 +14,11 @@ locals {
       ADMIN_STORAGE_MEDIA_BUCKET   = google_storage_bucket.media[0].name
       ADMIN_STORAGE_UPLOADS_BUCKET = google_storage_bucket.uploads[0].name
     } : {},
+    # 둘 다 없으면 증빙 사진 열람만 실패한다. 서명 계정만 있으면 앱이 시작하지 않는다.
+    var.enable_evidence_bucket ? {
+      ADMIN_STORAGE_EVIDENCE_BUCKET         = google_storage_bucket.evidence[0].name
+      ADMIN_STORAGE_EVIDENCE_SIGNER_ACCOUNT = google_service_account.evidence_signer[0].email
+    } : {},
   )
 
   admin_api_secret_env = merge({

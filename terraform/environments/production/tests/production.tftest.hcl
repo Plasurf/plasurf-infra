@@ -31,7 +31,7 @@ variables {
 run "defaults_off" {
   command = plan
   assert {
-    condition     = length(google_secret_manager_secret.app) == 0 && length(google_secret_manager_secret_version.generated) == 0 && length(google_cloud_run_v2_service.api) == 0 && length(google_cloud_run_v2_job.migrate) == 0 && length(google_cloud_run_v2_job.consent) == 0 && length(google_cloud_run_v2_job.first_owner) == 0 && length(google_iam_workload_identity_pool.github) == 0 && length(google_service_account.image_push) == 0 && length(google_storage_bucket.audit) == 0 && length(google_cloud_run_v2_job.worker) == 0 && length(google_cloud_scheduler_job.worker) == 0
+    condition     = length(google_secret_manager_secret.app) == 0 && length(google_secret_manager_secret_version.generated) == 0 && length(google_cloud_run_v2_service.api) == 0 && length(google_cloud_run_v2_job.migrate) == 0 && length(google_cloud_run_v2_job.consent) == 0 && length(google_cloud_run_v2_job.first_owner) == 0 && length(google_iam_workload_identity_pool.github) == 0 && length(google_service_account.image_push) == 0 && length(google_storage_bucket.audit) == 0 && length(google_storage_bucket.evidence) == 0 && length(google_project_iam_custom_role.blob_signer) == 0 && length(google_cloud_run_v2_job.worker) == 0 && length(google_cloud_scheduler_job.worker) == 0
     error_message = "기본값에서 생성됨"
   }
   assert {
@@ -422,6 +422,117 @@ run "reject_worker_media_without_image" {
     enable_worker_media_job = true
   }
   expect_failures = [var.worker_image]
+}
+
+run "evidence_bucket" {
+  command = plan
+  # 권한이 어느 계정에 붙는지 구분한다.
+  override_resource {
+    target          = google_service_account.evidence_signer[0]
+    override_during = plan
+    values          = { email = "signer-account@test-project.iam.gserviceaccount.com", member = "serviceAccount:signer-account@test-project.iam.gserviceaccount.com", name = "projects/test-project/serviceAccounts/signer-account@test-project.iam.gserviceaccount.com" }
+  }
+  override_resource {
+    target          = google_service_account.admin_api[0]
+    override_during = plan
+    values          = { email = "admin-account@test-project.iam.gserviceaccount.com", member = "serviceAccount:admin-account@test-project.iam.gserviceaccount.com", name = "projects/test-project/serviceAccounts/admin-account@test-project.iam.gserviceaccount.com" }
+  }
+  override_resource {
+    target          = google_service_account.api[0]
+    override_during = plan
+    values          = { email = "api-account@test-project.iam.gserviceaccount.com", member = "serviceAccount:api-account@test-project.iam.gserviceaccount.com", name = "projects/test-project/serviceAccounts/api-account@test-project.iam.gserviceaccount.com" }
+  }
+  override_resource {
+    target          = google_service_account.worker["media"]
+    override_during = plan
+    values          = { email = "worker-account@test-project.iam.gserviceaccount.com", member = "serviceAccount:worker-account@test-project.iam.gserviceaccount.com", name = "projects/test-project/serviceAccounts/worker-account@test-project.iam.gserviceaccount.com" }
+  }
+  variables {
+    enable_database         = true
+    enable_media_processor  = true
+    media_processor_image   = "media:1"
+    uploads_bucket_name     = "uploads-x"
+    media_bucket_name       = "media-x"
+    enable_worker_media_job = true
+    worker_image            = "worker:1"
+    enable_api              = true
+    enable_admin_api        = true
+    enable_evidence_bucket  = true
+    evidence_bucket_name    = "evidence-x"
+  }
+  assert {
+    condition     = google_storage_bucket.evidence[0].public_access_prevention == "enforced" && google_storage_bucket.evidence[0].uniform_bucket_level_access && google_storage_bucket.evidence[0].soft_delete_policy[0].retention_duration_seconds == 0 && google_storage_bucket.evidence[0].location == google_storage_bucket.media[0].location && google_storage_bucket.evidence[0].storage_class == google_storage_bucket.media[0].storage_class
+    error_message = "버킷 설정"
+  }
+  assert {
+    condition     = "${google_storage_bucket_iam_member.api_read_media[0].member} ${google_storage_bucket_iam_member.api_read_media[0].bucket} ${google_storage_bucket_iam_member.api_read_media[0].role}" == "serviceAccount:api-account@test-project.iam.gserviceaccount.com media-x roles/storage.objectViewer" && "${google_storage_bucket_iam_member.api_create_evidence[0].member} ${google_storage_bucket_iam_member.api_create_evidence[0].bucket} ${google_storage_bucket_iam_member.api_create_evidence[0].role}" == "serviceAccount:api-account@test-project.iam.gserviceaccount.com evidence-x roles/storage.objectCreator"
+    error_message = "회원 API 권한"
+  }
+  assert {
+    condition     = google_service_account.evidence_signer[0].account_id == "plasurf-evidence-signer" && "${google_storage_bucket_iam_member.signer_read_evidence[0].member} ${google_storage_bucket_iam_member.signer_read_evidence[0].bucket} ${google_storage_bucket_iam_member.signer_read_evidence[0].role}" == "serviceAccount:signer-account@test-project.iam.gserviceaccount.com evidence-x roles/storage.objectViewer" && alltrue([for m in concat(values(google_storage_bucket_iam_member.signer_read_media), values(google_storage_bucket_iam_member.signer_create_uploads)) : m.bucket != "evidence-x"])
+    error_message = "서명 계정 권한"
+  }
+  assert {
+    condition     = toset(google_project_iam_custom_role.blob_signer[0].permissions) == toset(["iam.serviceAccounts.signBlob"]) && "${google_service_account_iam_member.admin_api_sign_evidence[0].member} ${google_service_account_iam_member.admin_api_sign_evidence[0].service_account_id}" == "serviceAccount:admin-account@test-project.iam.gserviceaccount.com projects/test-project/serviceAccounts/signer-account@test-project.iam.gserviceaccount.com"
+    error_message = "관리자 API가 서명 외의 권한을 가짐"
+  }
+  assert {
+    condition     = join(",", [for m in google_storage_bucket_iam_member.worker_delete_media : m.bucket]) == "evidence-x,media-x,uploads-x" && alltrue([for m in google_storage_bucket_iam_member.worker_delete_media : m.member == "serviceAccount:worker-account@test-project.iam.gserviceaccount.com"]) && one([for e in google_cloud_run_v2_job.worker["media"].template[0].template[0].containers[0].env : e.value if e.name == "EVIDENCE_BUCKET"]) == "evidence-x"
+    error_message = "삭제 작업 연결"
+  }
+  assert {
+    condition     = one([for e in google_cloud_run_v2_service.api[0].template[0].containers[0].env : e.value if e.name == "PLASURF_STORAGE_EVIDENCE_BUCKET"]) == "evidence-x" && one([for e in google_cloud_run_v2_service.admin_api[0].template[0].containers[0].env : e.value if e.name == "ADMIN_STORAGE_EVIDENCE_BUCKET"]) == "evidence-x" && one([for e in google_cloud_run_v2_service.admin_api[0].template[0].containers[0].env : e.value if e.name == "ADMIN_STORAGE_EVIDENCE_SIGNER_ACCOUNT"]) == "signer-account@test-project.iam.gserviceaccount.com"
+    error_message = "API 환경 변수"
+  }
+}
+
+run "evidence_bucket_without_apis" {
+  command = plan
+  variables {
+    enable_database         = true
+    enable_media_processor  = true
+    media_processor_image   = "media:1"
+    uploads_bucket_name     = "uploads-x"
+    media_bucket_name       = "media-x"
+    enable_worker_media_job = true
+    worker_image            = "worker:1"
+    enable_evidence_bucket  = true
+    evidence_bucket_name    = "evidence-x"
+  }
+  assert {
+    condition     = length(google_storage_bucket_iam_member.api_read_media) == 0 && length(google_storage_bucket_iam_member.api_create_evidence) == 0 && length(google_service_account_iam_member.admin_api_sign_evidence) == 0
+    error_message = "꺼진 API에 권한 생성"
+  }
+}
+
+run "reject_evidence_without_worker" {
+  command = plan
+  variables {
+    enable_database        = true
+    enable_media_processor = true
+    media_processor_image  = "media:1"
+    uploads_bucket_name    = "uploads-x"
+    media_bucket_name      = "media-x"
+    enable_evidence_bucket = true
+    evidence_bucket_name   = "evidence-x"
+  }
+  expect_failures = [var.enable_evidence_bucket]
+}
+
+run "reject_shared_evidence_bucket" {
+  command = plan
+  variables {
+    enable_database         = true
+    enable_media_processor  = true
+    media_processor_image   = "media:1"
+    uploads_bucket_name     = "uploads-x"
+    media_bucket_name       = "media-x"
+    enable_worker_media_job = true
+    worker_image            = "worker:1"
+    enable_evidence_bucket  = true
+    evidence_bucket_name    = "media-x"
+  }
+  expect_failures = [var.evidence_bucket_name]
 }
 
 run "audit_bucket_only" {

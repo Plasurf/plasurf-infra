@@ -27,6 +27,7 @@ enable_consent_job               = false
 enable_audit_bucket              = false
 enable_worker_audit_job          = false
 enable_worker_media_job          = false
+enable_evidence_bucket           = false
 
 # web_image             = "asia-northeast3-docker.pkg.dev/PROJECT_ID/plasurf-images/web:TAG"
 # admin_web_image       = "asia-northeast3-docker.pkg.dev/PROJECT_ID/plasurf-images/admin-web:TAG"
@@ -40,6 +41,7 @@ enable_worker_media_job          = false
 # media_bucket_name     = "GLOBALLY_UNIQUE_MEDIA_BUCKET"
 # legal_bucket_name     = "GLOBALLY_UNIQUE_LEGAL_BUCKET"
 # audit_bucket_name     = "GLOBALLY_UNIQUE_AUDIT_BUCKET"
+# evidence_bucket_name  = "GLOBALLY_UNIQUE_EVIDENCE_BUCKET"
 
 # 동의 문서 등록 Job을 실행할 운영자
 # consent_job_operators = ["user:OPERATOR_EMAIL"]

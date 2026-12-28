@@ -10,10 +10,13 @@ locals {
       media = {
         enabled  = var.enable_worker_media_job
         schedule = "*/10 * * * *"
-        env = {
-          MEDIA_BUCKET   = one(google_storage_bucket.media[*].name)
-          UPLOADS_BUCKET = one(google_storage_bucket.uploads[*].name)
-        }
+        env = merge(
+          {
+            MEDIA_BUCKET   = one(google_storage_bucket.media[*].name)
+            UPLOADS_BUCKET = one(google_storage_bucket.uploads[*].name)
+          },
+          var.enable_evidence_bucket ? { EVIDENCE_BUCKET = google_storage_bucket.evidence[0].name } : {},
+        )
       }
     } : task => worker if worker.enabled
   }
@@ -43,10 +46,13 @@ resource "google_project_iam_custom_role" "object_deleter" {
 }
 
 resource "google_storage_bucket_iam_member" "worker_delete_media" {
-  for_each = var.enable_worker_media_job ? { media = google_storage_bucket.media[0].name, uploads = google_storage_bucket.uploads[0].name } : {}
-  bucket   = each.value
-  role     = google_project_iam_custom_role.object_deleter[0].id
-  member   = google_service_account.worker["media"].member
+  for_each = merge(
+    var.enable_worker_media_job ? { media = google_storage_bucket.media[0].name, uploads = google_storage_bucket.uploads[0].name } : {},
+    var.enable_worker_media_job && var.enable_evidence_bucket ? { evidence = google_storage_bucket.evidence[0].name } : {},
+  )
+  bucket = each.value
+  role   = google_project_iam_custom_role.object_deleter[0].id
+  member = google_service_account.worker["media"].member
 }
 
 resource "google_cloud_run_v2_job" "worker" {

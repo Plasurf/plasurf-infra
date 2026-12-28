@@ -19,6 +19,8 @@ locals {
       PLASURF_STORAGE_MEDIA_BUCKET   = google_storage_bucket.media[0].name
       PLASURF_STORAGE_UPLOADS_BUCKET = google_storage_bucket.uploads[0].name
     } : {},
+    # 버킷이 없으면 사진이 있는 대상의 신고만 503이다.
+    var.enable_evidence_bucket ? { PLASURF_STORAGE_EVIDENCE_BUCKET = google_storage_bucket.evidence[0].name } : {},
   )
 
   # 등록되지 않은 버전을 참조하면 배포가 실패하므로 소셜 로그인 비밀은 클라이언트 ID가 있을 때만 연결한다.
@@ -131,6 +133,8 @@ resource "google_cloud_run_v2_service" "api" {
   depends_on = [
     google_project_iam_member.metrics_writer,
     google_secret_manager_secret_iam_member.reader,
+    google_storage_bucket_iam_member.api_create_evidence,
     google_storage_bucket_iam_member.api_read_legal,
+    google_storage_bucket_iam_member.api_read_media,
   ]
 }
