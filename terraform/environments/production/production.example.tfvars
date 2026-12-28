@@ -26,6 +26,7 @@ enable_legal_bucket              = false
 enable_consent_job               = false
 enable_audit_bucket              = false
 enable_worker_audit_job          = false
+enable_worker_media_job          = false
 
 # web_image             = "asia-northeast3-docker.pkg.dev/PROJECT_ID/plasurf-images/web:TAG"
 # admin_web_image       = "asia-northeast3-docker.pkg.dev/PROJECT_ID/plasurf-images/admin-web:TAG"

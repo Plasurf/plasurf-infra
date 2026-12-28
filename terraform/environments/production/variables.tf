@@ -294,12 +294,22 @@ variable "enable_worker_audit_job" {
   }
 }
 
+variable "enable_worker_media_job" {
+  description = "파일 삭제 Job과 10분 주기 일정 생성 여부. plasurf_worker 역할 생성과 마이그레이션 뒤에 켠다."
+  type        = bool
+  default     = false
+  validation {
+    condition     = !var.enable_worker_media_job || (var.enable_database && var.enable_media_processor)
+    error_message = "파일 삭제 Job을 활성화하려면 enable_database와 enable_media_processor가 필요합니다."
+  }
+}
+
 variable "worker_image" {
   description = "jobs/worker/Dockerfile로 빌드한 이미지 URI. 주기 작업이 함께 쓴다."
   type        = string
   default     = ""
   validation {
-    condition     = !var.enable_worker_audit_job || trimspace(var.worker_image) != ""
+    condition     = !(var.enable_worker_audit_job || var.enable_worker_media_job) || trimspace(var.worker_image) != ""
     error_message = "주기 작업을 활성화하려면 worker_image를 지정하세요."
   }
 }

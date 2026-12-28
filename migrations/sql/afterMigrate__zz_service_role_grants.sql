@@ -89,10 +89,12 @@ BEGIN
         GRANT INSERT ON media_deletion_jobs TO plasurf_media;
     END IF;
 
-    -- 주기 작업. 감사 이벤트는 전송 상태만 바꾸고 내용은 바꿀 수 없다. 나머지 작업의 권한은 구현할 때 추가한다.
+    -- 주기 작업. 감사 이벤트와 파일 삭제 작업은 처리 상태만 바꾸고 내용은 바꿀 수 없다. 나머지 작업의 권한은 구현할 때 추가한다.
     IF to_regclass('audit_outbox') IS NOT NULL AND to_regrole('plasurf_worker') IS NOT NULL THEN
         GRANT SELECT, UPDATE (attempt_count, next_attempt_at, lease_until, claim_token, published_at)
             ON audit_outbox TO plasurf_worker;
+        GRANT SELECT, UPDATE (status, attempt_count, next_attempt_at, lease_until, claim_token, last_error_code, updated_at, completed_at)
+            ON media_deletion_jobs TO plasurf_worker;
     END IF;
 
     IF to_regprocedure('end_deleted_target_restriction(text, uuid)') IS NOT NULL THEN

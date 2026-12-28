@@ -8,7 +8,7 @@ locals {
     "db-password-admin"               = ["admin_api", "first_owner"]
     "db-password-consent"             = ["consent"]
     "db-password-media"               = ["media"]
-    "db-password-worker"              = ["worker_audit"]
+    "db-password-worker"              = ["worker_audit", "worker_media"]
     "member-access-token-signing-key" = ["api"]
     "member-email-code-hmac-key"      = ["api"]
     "member-login-throttle-hmac-key"  = ["api"]
@@ -51,7 +51,7 @@ locals {
     var.enable_consent_job ? { consent = google_service_account.consent[0].member } : {},
     var.enable_media_processor ? { media = google_service_account.media_runtime[0].member } : {},
     var.enable_first_owner_job ? { first_owner = google_service_account.first_owner[0].member } : {},
-    var.enable_worker_audit_job ? { worker_audit = google_service_account.worker_audit[0].member } : {},
+    { for task, account in google_service_account.worker : "worker_${task}" => account.member },
   )
   enabled_secret_readers = concat(
     var.enable_migrate_job ? ["migrate"] : [],
@@ -60,7 +60,7 @@ locals {
     var.enable_consent_job ? ["consent"] : [],
     var.enable_media_processor ? ["media"] : [],
     var.enable_first_owner_job ? ["first_owner"] : [],
-    var.enable_worker_audit_job ? ["worker_audit"] : [],
+    [for task in keys(local.workers) : "worker_${task}"],
   )
 
   # 교체 시점을 배포로 통제하도록 버전을 고정한다.

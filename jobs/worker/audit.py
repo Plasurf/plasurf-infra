@@ -7,24 +7,17 @@ import json
 import time
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 
 import psycopg
-from google.api_core.exceptions import GoogleAPIError, PreconditionFailed
-from google.auth.exceptions import GoogleAuthError
+from google.api_core.exceptions import PreconditionFailed
 from google.cloud import storage
 from google.cloud.storage.retry import DEFAULT_RETRY
-from requests.exceptions import RequestException
 
-from common import Result, log, required_env, retry_delay
+from common import CLAIM_SIZE, LEASE, RUN_SECONDS, STORAGE_ERRORS, Result, log, required_env, retry_delay
 
 # 한 번 실행할 때 처리할 건수
 RUN_LIMIT = 500
-CLAIM_SIZE = 50
-# 새 전송을 시작할 수 있는 시간. worker.tf의 실행 제한 시간은 이 값에 접속과 마지막 전송 시간을 더한 것보다 길어야 한다.
-RUN_SECONDS = 150
-# 실행 제한 시간보다 길게 두어 실행 중인 작업을 다른 실행이 가져가지 않게 한다.
-LEASE = timedelta(minutes=5)
 
 CLAIM = """
 WITH due AS (
@@ -110,7 +103,7 @@ def send(connection: psycopg.Connection, bucket: storage.Bucket, run_seconds: fl
                 break
             try:
                 store(bucket, event)
-            except (GoogleAPIError, GoogleAuthError, RequestException) as e:
+            except STORAGE_ERRORS as e:
                 result.failed += 1
                 log(
                     "ERROR",
