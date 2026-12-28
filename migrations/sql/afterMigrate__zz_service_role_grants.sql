@@ -83,6 +83,12 @@ BEGIN
         GRANT SELECT, INSERT ON consent_document_versions TO plasurf_consent;
     END IF;
 
+    -- 이미지 처리기. 변환 결과를 반영하고 파일 삭제 작업을 등록만 한다. 회원 이미지와 장소 사진 업로드 외의 자료는 읽을 수 없다.
+    IF to_regclass('media_deletion_jobs') IS NOT NULL AND to_regrole('plasurf_media') IS NOT NULL THEN
+        GRANT SELECT, UPDATE ON media, place_photo_uploads TO plasurf_media;
+        GRANT INSERT ON media_deletion_jobs TO plasurf_media;
+    END IF;
+
     IF to_regprocedure('end_deleted_target_restriction(text, uuid)') IS NOT NULL THEN
         IF to_regrole('plasurf_member') IS NOT NULL THEN
             GRANT EXECUTE ON FUNCTION end_deleted_target_restriction(text, uuid) TO plasurf_member;
