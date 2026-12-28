@@ -19,7 +19,7 @@
 - `admin_api.tf`: 관리자 API Cloud Run 서비스와 관리자 링크 토큰의 로그 제외
 - `first_owner.tf`: 최초 `OWNER` 발급 Job과 운영자의 실행 권한
 - `storage_signer.tf`: 회원 API와 관리자 API의 사진 서명 URL 전용 계정과 버킷 권한
-- `media.tf`: 내부 Cloud Run 서비스, Storage 알림과 인증된 Pub/Sub 푸시
+- `media.tf`: 이미지 처리기의 내부 Cloud Run 서비스, 사진 버킷, Storage 알림과 인증된 Pub/Sub 푸시
 - `variables.tf`, `outputs.tf`: 운영 입력과 주요 결과
 
 ## 실행 전 준비
@@ -61,7 +61,9 @@
 2. 앱을 켜서 적용하고 `terraform output github_deploy_accounts`의 값을 그 저장소의 `production` 환경 비밀값 `GCP_DEPLOY_ACCOUNT`로 등록한다.
 3. 첫 배포 뒤 `terraform plan`에 그 서비스의 변경이 나오지 않는지 확인한다.
 
-`web_image`, `admin_web_image`, `api_image`, `admin_api_image`는 서비스를 처음 만들 때만 쓴다. 이후 이미지와 트래픽은 앱 저장소의 배포와 롤백이 바꾸며 Terraform은 되돌리지 않는다. 롤백으로 트래픽을 이전 리비전에 고정한 동안에는 Terraform으로 바꾼 설정도 새 리비전에만 들어가고 트래픽을 받지 않는다.
+이미지 처리기는 회원 API와 같은 이미지를 쓰므로 `plasurf-api`의 배포 계정이 함께 배포한다. 배포와 롤백은 서비스마다 따로 한다. 회원 API와 이미지 처리기를 모두 켜면 권한이 생긴다.
+
+`web_image`, `admin_web_image`, `api_image`, `admin_api_image`, `media_processor_image`는 서비스를 처음 만들 때만 쓴다. 이후 이미지와 트래픽은 앱 저장소의 배포와 롤백이 바꾸며 Terraform은 되돌리지 않는다. 롤백으로 트래픽을 이전 리비전에 고정한 동안에는 Terraform으로 바꾼 설정도 새 리비전에만 들어가고 트래픽을 받지 않는다.
 
 앱 배포 계정으로는 마이그레이션을 실행할 수 없다.
 
@@ -89,7 +91,7 @@ DB를 바꿀 때마다 아래 순서로 실행한다.
 
 직접 등록할 비밀값과 DB 역할이 있어야 Job과 서비스가 동작하므로 나눠 적용한다.
 
-1. `enable_database = true`로 Cloud SQL과 비밀값 항목을 만든다. 내부에서만 쓰는 10개(`db-password-*`, 토큰 서명 키, 이메일 코드·로그인 제한·비밀번호 재설정 HMAC 키)는 무작위 값까지 등록된다.
+1. `enable_database = true`로 Cloud SQL과 비밀값 항목을 만든다. 내부에서만 쓰는 11개(`db-password-*`, 토큰 서명 키, 이메일 코드·로그인 제한·비밀번호 재설정 HMAC 키)는 무작위 값까지 등록된다.
 2. 나머지 항목은 필요할 때 첫 버전을 직접 등록한다. 소셜 로그인 비밀은 해당 클라이언트 ID를 입력할 때만 필요하다. `member-storage-hmac-*`와 `admin-storage-hmac-*`는 [사진 서명](#사진-서명), `admin-sgis-consumer-*`는 [SGIS 연결](#sgis-연결)을 켜기 전에 등록한다. `admin-resend-api-key`는 [관리자 메일 발송](#관리자-메일-발송)을 켜기 전에, `admin-first-owner-email`은 [최초 OWNER 발급](#최초-owner-발급) 전에 등록하고, `member-resend-api-key`는 아직 서비스에 연결하지 않는다.
 3. DB의 `postgres` 계정으로 접속해 역할을 만든다. 비밀번호는 Secret Manager의 `plasurf-db-password-*`에 등록된 값을 사용한다. Cloud SQL API나 콘솔에서 만든 사용자는 `cloudsqlsuperuser` 권한을 받으므로 SQL로 만든다.
 
@@ -98,6 +100,7 @@ DB를 바꿀 때마다 아래 순서로 실행한다.
    CREATE ROLE plasurf_member LOGIN PASSWORD 'MEMBER_PASSWORD';
    CREATE ROLE plasurf_admin LOGIN PASSWORD 'ADMIN_PASSWORD';
    CREATE ROLE plasurf_consent LOGIN PASSWORD 'CONSENT_PASSWORD';
+   CREATE ROLE plasurf_media LOGIN PASSWORD 'MEDIA_PASSWORD';
    GRANT plasurf_migrate TO postgres;
    ALTER DATABASE plasurf OWNER TO plasurf_migrate;
    ```
@@ -127,7 +130,7 @@ Terraform이 만든 값은 두 단계로 바꾼다. 새 값을 만드는 것만�
 
 사진 버킷은 비공개라 회원 API와 관리자 API가 서명 URL을 만들어 준다. 서명 키는 `media` 읽기와 `uploads` 생성만 할 수 있는 전용 계정에 발급한다. 두 API는 계정과 키를 따로 쓰므로 아래 순서를 API마다 진행한다.
 
-1. `enable_media_processor = true`로 적용한다. 버킷, 서명 계정과 권한이 생기고, 켜져 있는 API에 버킷 이름도 연결된다.
+1. `plasurf_media` 역할을 만들고 마이그레이션을 실행한 뒤, `media_processor_image`에 회원 API와 같은 `api` 이미지의 digest를 지정하고 `enable_media_processor = true`로 적용한다. DB에 접속하지 못하면 이미지 처리기가 시작하지 않아 적용이 실패한다. 버킷, 서명 계정과 권한이 생기고, 켜져 있는 API에 버킷 이름도 연결된다.
 2. 이 폴더에서 bash로 키를 만들어 바로 등록한다. 키는 화면에 표시되지 않으며, 만든 뒤에는 다시 볼 수 없다. `PROJECT_ID`는 환경에 맞게 바꾸고, `API`는 회원 API면 `member`, 관리자 API면 `admin`으로 지정한다.
 
    ```bash
@@ -227,7 +230,7 @@ Terraform이 만든 값은 두 단계로 바꾼다. 새 값을 만드는 것만�
 - **관리자 도메인은 아직 공개하지 않는다.** 관리자 웹은 `VITE_API_MODE=http`로 빌드하면 실제 API를 사용하지만, 기본값은 mock이고 이미지를 만드는 Dockerfile이 아직 없다. `enable_admin_load_balancer`를 켜면 `admin.plasurf.com/api/*`는 관리자 API로, 나머지는 관리자 웹으로 보낸다. 관리자 웹의 `/invitation`과 `/password-reset/confirm` 응답에는 웹 이미지에서 `Referrer-Policy: no-referrer`를 적용해야 한다.
 - 회원 API와 관리자 API는 비밀번호 재설정 메일을 응답 뒤에 보내므로 CPU를 항상 할당한다. 인스턴스가 떠 있는 동안 요청이 없어도 비용이 나온다. 최소 인스턴스는 0대지만 가동 확인이나 봇이 계속 호출하면 꺼지지 않으므로, 도메인을 공개한 뒤 인스턴스 수를 확인한다.
 - Cloud SQL은 기본 비활성화다. DB 역할은 위 순서의 SQL로 직접 만든다. 최대 연결 50개 중 회원 API가 인스턴스당 6개로 최대 18개, 관리자 API가 인스턴스당 4개로 최대 8개를 사용한다. SQL 마이그레이션은 로컬 PostgreSQL 18.7에서 V18까지 적용을 확인했으며 Cloud SQL에서는 검증 전이다.
-- media-processor는 기본 비활성화다. 내부 ingress, 인증 필수, 전용 Pub/Sub 푸시 계정, Storage 알림, 원본 2일 삭제 규칙과 업로드 CORS는 정의했다. 인스턴스는 1 vCPU·2GiB로 한 번에 한 건을 처리하고 요청은 75초로 제한한다. CORS는 `PUT`과 `Content-Type`·`x-goog-content-length-range` 헤더만 허용하므로 API가 발급하는 업로드 메서드·헤더와 맞춰야 한다. DB 인증·연결 환경 변수와 Secret Manager, 나머지 버킷의 접근, 재시도 간격·데드레터·알림은 애플리케이션 계약 및 운영 정책 확정 후 추가한다. 코드가 준비되기 전 켜면 실제 처리되지 않는 이벤트가 쌓일 수 있다.
+- 이미지 처리기(media-processor)는 기본 비활성화다. 내부 ingress와 인증 필수이며, 1 vCPU·2GiB 인스턴스가 한 번에 한 건을 처리하고 요청은 75초로 제한한다. 업로드 버킷의 CORS는 `PUT`과 `Content-Type`·`x-goog-content-length-range` 헤더만 허용하므로 API가 발급하는 업로드 메서드·헤더와 맞춰야 한다. 실패한 알림은 10~60초 간격으로 다시 보낸다. 명세에 값이 없어 전체 처리 시한 5분에 맞춘 제안값이다. 운영에서 변환을 확인한 뒤 `media` 버킷 권한을 생성과 조회로 줄인다. 데드레터와 알림, 장소 사진의 DB 권한은 아직 없다.
 - 회원 API는 아직 메일을 보낼 수 없어 이메일 가입 인증을 완료할 수 없다. 앱에 Resend 발송기가 추가되면 키와 발송 설정을 연결한다. 관리자 API의 메일 발송은 `enable_admin_email`로 켠다. 꺼져 있으면 초대·비밀번호 재설정 메일은 늘 실패로 기록된다.
 - 미디어 처리 외 워커, evidence·audit 버킷, 회원 API의 Resend 연결은 아직 구현하지 않았다.
 - 서브넷은 자동 격리 경계가 아니다. API와 워커를 추가할 때 서비스 계정·DB 계정·네트워크 송신 정책을 함께 설정한다.

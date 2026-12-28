@@ -27,7 +27,7 @@ enable_consent_job               = false
 
 # web_image             = "asia-northeast3-docker.pkg.dev/PROJECT_ID/plasurf-images/web:TAG"
 # admin_web_image       = "asia-northeast3-docker.pkg.dev/PROJECT_ID/plasurf-images/admin-web:TAG"
-# media_processor_image = "asia-northeast3-docker.pkg.dev/PROJECT_ID/plasurf-images/media-processor:TAG"
+# media_processor_image = "asia-northeast3-docker.pkg.dev/PROJECT_ID/plasurf-images/api:TAG"
 # migrate_image         = "asia-northeast3-docker.pkg.dev/PROJECT_ID/plasurf-images/migrate:TAG"
 # api_image             = "asia-northeast3-docker.pkg.dev/PROJECT_ID/plasurf-images/api:TAG"
 # admin_api_image       = "asia-northeast3-docker.pkg.dev/PROJECT_ID/plasurf-images/admin-api:TAG"

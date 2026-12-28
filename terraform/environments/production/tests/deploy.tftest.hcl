@@ -27,6 +27,10 @@ variables {
   migrate_image   = "migrate:1"
   admin_web_image = "admin-web:1"
   admin_api_image = "admin-api:1"
+
+  media_processor_image = "api:1"
+  uploads_bucket_name   = "uploads-x"
+  media_bucket_name     = "media-x"
 }
 
 run "deploy_accounts_follow_services" {
@@ -71,6 +75,33 @@ run "no_migrate_account_without_job" {
   }
 }
 
+run "no_media_deploy_without_api" {
+  command = plan
+  variables {
+    enable_github_actions  = true
+    enable_database        = true
+    enable_web             = true
+    enable_media_processor = true
+  }
+  assert {
+    condition     = length(google_cloud_run_v2_service_iam_member.deploy_media) == 0 && length(google_service_account_iam_member.deploy_media_runtime) == 0
+    error_message = "회원 API 없이 이미지 처리기 배포 권한 생성"
+  }
+}
+
+run "no_media_deploy_without_media" {
+  command = plan
+  variables {
+    enable_github_actions = true
+    enable_database       = true
+    enable_api            = true
+  }
+  assert {
+    condition     = length(google_cloud_run_v2_service_iam_member.deploy_media) == 0 && length(google_service_account_iam_member.deploy_media_runtime) == 0
+    error_message = "이미지 처리기 없이 배포 권한 생성"
+  }
+}
+
 run "deploy_accounts" {
   command = apply
   variables {
@@ -81,6 +112,24 @@ run "deploy_accounts" {
     enable_admin_api      = true
     enable_web            = true
     enable_admin_web      = true
+
+    enable_media_processor = true
+  }
+  override_resource {
+    target = google_service_account.media_runtime[0]
+    values = {
+      name   = "projects/test-project/serviceAccounts/media-processor@test-project.iam.gserviceaccount.com"
+      email  = "media-processor@test-project.iam.gserviceaccount.com"
+      member = "serviceAccount:media-processor@test-project.iam.gserviceaccount.com"
+    }
+  }
+  override_resource {
+    target = google_service_account.deploy["plasurf-api"]
+    values = {
+      name   = "projects/test-project/serviceAccounts/plasurf-api-deploy@test-project.iam.gserviceaccount.com"
+      email  = "plasurf-api-deploy@test-project.iam.gserviceaccount.com"
+      member = "serviceAccount:plasurf-api-deploy@test-project.iam.gserviceaccount.com"
+    }
   }
   override_resource {
     target = google_service_account.api[0]
@@ -147,6 +196,15 @@ run "deploy_accounts" {
     condition     = alltrue([for app, m in google_service_account_iam_member.deploy_runtime : m.service_account_id == "projects/test-project/serviceAccounts/${app}@test-project.iam.gserviceaccount.com" && m.role == "roles/iam.serviceAccountUser"]) && length(google_service_account_iam_member.deploy_runtime) == 4
     error_message = "다른 앱의 실행 계정 사용 가능"
   }
+  # 위의 두 검사가 앱마다 자기 서비스와 실행 계정만 허용하므로, 이미지 처리기 권한은 아래 두 개뿐이다.
+  assert {
+    condition     = [for m in google_cloud_run_v2_service_iam_member.deploy_media : [m.name, m.role, m.member]] == [["media-processor", "roles/run.developer", "serviceAccount:plasurf-api-deploy@test-project.iam.gserviceaccount.com"]]
+    error_message = "회원 API의 배포 계정만 이미지 처리기를 배포해야 함"
+  }
+  assert {
+    condition     = [for m in google_service_account_iam_member.deploy_media_runtime : [m.service_account_id, m.role, m.member]] == [["projects/test-project/serviceAccounts/media-processor@test-project.iam.gserviceaccount.com", "roles/iam.serviceAccountUser", "serviceAccount:plasurf-api-deploy@test-project.iam.gserviceaccount.com"]]
+    error_message = "이미지 처리기의 실행 계정 사용 권한"
+  }
   assert {
     condition     = alltrue([for m in google_artifact_registry_repository_iam_member.deploy : m.role == "roles/artifactregistry.reader"])
     error_message = "배포 계정의 이미지 권한"
@@ -181,9 +239,12 @@ run "deployed_images_kept" {
     admin_web_image       = "admin-web:2"
     api_image             = "api:2"
     admin_api_image       = "admin-api:2"
+
+    enable_media_processor = true
+    media_processor_image  = "api:2"
   }
   assert {
-    condition     = [google_cloud_run_v2_service.web["web"].template[0].containers[0].image, google_cloud_run_v2_service.web["admin"].template[0].containers[0].image, google_cloud_run_v2_service.api[0].template[0].containers[0].image, google_cloud_run_v2_service.admin_api[0].template[0].containers[0].image] == ["web:1", "admin-web:1", "api:1", "admin-api:1"]
+    condition     = [google_cloud_run_v2_service.web["web"].template[0].containers[0].image, google_cloud_run_v2_service.web["admin"].template[0].containers[0].image, google_cloud_run_v2_service.api[0].template[0].containers[0].image, google_cloud_run_v2_service.admin_api[0].template[0].containers[0].image, google_cloud_run_v2_service.media[0].template[0].containers[0].image] == ["web:1", "admin-web:1", "api:1", "admin-api:1", "api:1"]
     error_message = "배포된 이미지를 되돌림"
   }
   assert {

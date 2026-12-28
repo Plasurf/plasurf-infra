@@ -153,7 +153,7 @@ variable "enable_media_processor" {
 }
 
 variable "media_processor_image" {
-  description = "media-processor 컨테이너 이미지 URI"
+  description = "media-processor를 처음 만들 때 쓸 이미지 URI. 회원 API와 같은 api 이미지를 쓴다. 이후에는 앱 저장소가 배포한다."
   type        = string
   default     = ""
   validation {

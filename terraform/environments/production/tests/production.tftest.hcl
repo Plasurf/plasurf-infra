@@ -385,6 +385,35 @@ run "media_stays_private" {
     condition     = google_cloud_run_v2_service.media[0].invoker_iam_disabled != true && google_cloud_run_v2_service.media[0].ingress == "INGRESS_TRAFFIC_INTERNAL_ONLY"
     error_message = "미디어 서비스 공개"
   }
+  assert {
+    condition     = join(",", keys(google_secret_manager_secret_iam_member.reader)) == "db-password-media media"
+    error_message = "이미지 처리기가 다른 비밀값을 읽음"
+  }
+  assert {
+    condition = { for e in google_cloud_run_v2_service.media[0].template[0].containers[0].env : e.name => e.value if e.name != "DB_URL" && length(e.value_source) == 0 } == {
+      SPRING_PROFILES_ACTIVE         = "mediaprocessor"
+      DB_USERNAME                    = "plasurf_media"
+      PLASURF_STORAGE_UPLOADS_BUCKET = "uploads-x"
+      PLASURF_STORAGE_MEDIA_BUCKET   = "media-x"
+    }
+    error_message = "이미지 처리기의 환경 변수"
+  }
+  assert {
+    condition     = { for e in google_cloud_run_v2_service.media[0].template[0].containers[0].env : e.name => e.value_source[0].secret_key_ref[0].secret if length(e.value_source) > 0 } == { DB_PASSWORD = "plasurf-db-password-media" }
+    error_message = "이미지 처리기의 비밀값 연결"
+  }
+  assert {
+    condition     = google_pubsub_subscription.media_push[0].retry_policy[0].minimum_backoff == "10s" && google_pubsub_subscription.media_push[0].retry_policy[0].maximum_backoff == "60s"
+    error_message = "실패한 알림의 재시도 간격"
+  }
+  assert {
+    condition     = google_storage_bucket.media[0].cors[0].origin == tolist(["*"]) && google_storage_bucket.media[0].cors[0].method == tolist(["GET"]) && google_storage_bucket.media[0].public_access_prevention == "enforced"
+    error_message = "사진 버킷의 CORS나 비공개 설정"
+  }
+  assert {
+    condition     = google_storage_bucket.uploads[0].cors[0].origin == tolist(["https://plasurf.com", "https://admin.plasurf.com"]) && google_storage_bucket.uploads[0].cors[0].method == tolist(["PUT"])
+    error_message = "업로드 버킷의 CORS가 넓어짐"
+  }
 }
 
 run "storage_signer" {
@@ -531,7 +560,7 @@ run "generated_secrets" {
     secret_generations = { "db-password-member" = 2 }
   }
   assert {
-    condition     = join(",", keys(google_secret_manager_secret_version.generated)) == "admin-login-throttle-hmac-key,admin-password-reset-hmac-key,db-password-admin,db-password-consent,db-password-member,db-password-migrate,member-access-token-signing-key,member-email-code-hmac-key,member-login-throttle-hmac-key,member-password-reset-hmac-key"
+    condition     = join(",", keys(google_secret_manager_secret_version.generated)) == "admin-login-throttle-hmac-key,admin-password-reset-hmac-key,db-password-admin,db-password-consent,db-password-media,db-password-member,db-password-migrate,member-access-token-signing-key,member-email-code-hmac-key,member-login-throttle-hmac-key,member-password-reset-hmac-key"
     error_message = "자동으로 만드는 비밀값 목록"
   }
   assert {

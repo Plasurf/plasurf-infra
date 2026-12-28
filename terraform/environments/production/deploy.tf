@@ -68,3 +68,23 @@ resource "google_artifact_registry_repository_iam_member" "deploy" {
   role       = "roles/artifactregistry.reader"
   member     = google_service_account.deploy[each.key].member
 }
+
+# 이미지 처리기는 회원 API와 같은 이미지를 쓰므로 회원 API의 배포 계정이 함께 배포한다.
+locals {
+  deploy_media = contains(keys(local.deploy_apps), "plasurf-api") && var.enable_media_processor
+}
+
+resource "google_cloud_run_v2_service_iam_member" "deploy_media" {
+  count    = local.deploy_media ? 1 : 0
+  location = var.region
+  name     = google_cloud_run_v2_service.media[0].name
+  role     = "roles/run.developer"
+  member   = google_service_account.deploy["plasurf-api"].member
+}
+
+resource "google_service_account_iam_member" "deploy_media_runtime" {
+  count              = local.deploy_media ? 1 : 0
+  service_account_id = google_service_account.media_runtime[0].name
+  role               = "roles/iam.serviceAccountUser"
+  member             = google_service_account.deploy["plasurf-api"].member
+}

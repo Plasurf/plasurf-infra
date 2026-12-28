@@ -1,4 +1,15 @@
-# 현재는 이미지와 애플리케이션 계약이 준비되기 전까지 비활성화한다.
+# 업로드한 원본을 변환하는 이미지 처리기. 회원 API와 같은 이미지를 mediaprocessor 프로필로 실행한다.
+locals {
+  # DB 연결은 앱이 인스턴스당 2개로 제한한다. 최대 2대 기준 4개다.
+  media_env = var.enable_media_processor ? {
+    SPRING_PROFILES_ACTIVE         = "mediaprocessor"
+    DB_URL                         = local.database_jdbc_url
+    DB_USERNAME                    = "plasurf_media"
+    PLASURF_STORAGE_UPLOADS_BUCKET = google_storage_bucket.uploads[0].name
+    PLASURF_STORAGE_MEDIA_BUCKET   = google_storage_bucket.media[0].name
+  } : {}
+}
+
 resource "google_service_account" "media_runtime" {
   count        = var.enable_media_processor ? 1 : 0
   account_id   = "media-processor"
@@ -54,6 +65,14 @@ resource "google_storage_bucket" "media" {
   soft_delete_policy {
     retention_duration_seconds = 0
   }
+
+  # 웹이 fetch로 받는 사진은 API의 302를 거치며 Origin이 null이 되어 출처를 지정하면 막힌다. 접근은 서명 URL로 제한한다.
+  cors {
+    origin          = ["*"]
+    method          = ["GET"]
+    response_header = ["Content-Type"]
+    max_age_seconds = 600
+  }
   depends_on = [google_project_service.api]
 }
 
@@ -99,6 +118,23 @@ resource "google_cloud_run_v2_service" "media" {
           memory = "2Gi"
         }
       }
+
+      dynamic "env" {
+        for_each = local.media_env
+        content {
+          name  = env.key
+          value = env.value
+        }
+      }
+      env {
+        name = "DB_PASSWORD"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.app["db-password-media"].secret_id
+            version = local.secret_versions["db-password-media"]
+          }
+        }
+      }
     }
     vpc_access {
       network_interfaces {
@@ -108,7 +144,23 @@ resource "google_cloud_run_v2_service" "media" {
       egress = "PRIVATE_RANGES_ONLY"
     }
   }
-  depends_on = [google_project_service.api]
+
+  # 이미지와 트래픽은 회원 API 저장소의 배포 워크플로와 롤백이 바꾼다. gcloud가 남기는 표시도 되돌리지 않는다.
+  lifecycle {
+    ignore_changes = [
+      template[0].containers[0].image,
+      template[0].labels,
+      traffic,
+      client,
+      client_version,
+    ]
+  }
+
+  depends_on = [
+    google_secret_manager_secret_iam_member.reader,
+    google_storage_bucket_iam_member.media_read_uploads,
+    google_storage_bucket_iam_member.media_write_output,
+  ]
 }
 
 resource "google_cloud_run_v2_service_iam_member" "media_invoker" {
@@ -152,6 +204,12 @@ resource "google_pubsub_subscription" "media_push" {
   # 한동안 메시지가 없어도 구독이 자동 삭제되지 않게 한다.
   expiration_policy {
     ttl = ""
+  }
+
+  # 없으면 실패한 알림이 바로 다시 와서 인스턴스를 계속 차지한다. 전체 처리 시한 5분 안에 여러 번 시도하도록 짧게 둔다.
+  retry_policy {
+    minimum_backoff = "10s"
+    maximum_backoff = "60s"
   }
 
   push_config {

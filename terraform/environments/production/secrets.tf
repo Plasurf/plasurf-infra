@@ -7,6 +7,7 @@ locals {
     "db-password-member"              = ["api"]
     "db-password-admin"               = ["admin_api", "first_owner"]
     "db-password-consent"             = ["consent"]
+    "db-password-media"               = ["media"]
     "member-access-token-signing-key" = ["api"]
     "member-email-code-hmac-key"      = ["api"]
     "member-login-throttle-hmac-key"  = ["api"]
@@ -32,6 +33,7 @@ locals {
     "db-password-member",
     "db-password-admin",
     "db-password-consent",
+    "db-password-media",
     "member-access-token-signing-key",
     "member-email-code-hmac-key",
     "member-login-throttle-hmac-key",
@@ -45,6 +47,7 @@ locals {
     var.enable_api ? { api = google_service_account.api[0].member } : {},
     var.enable_admin_api ? { admin_api = google_service_account.admin_api[0].member } : {},
     var.enable_consent_job ? { consent = google_service_account.consent[0].member } : {},
+    var.enable_media_processor ? { media = google_service_account.media_runtime[0].member } : {},
     var.enable_first_owner_job ? { first_owner = google_service_account.first_owner[0].member } : {},
   )
   enabled_secret_readers = concat(
@@ -52,6 +55,7 @@ locals {
     var.enable_api ? ["api"] : [],
     var.enable_admin_api ? ["admin_api"] : [],
     var.enable_consent_job ? ["consent"] : [],
+    var.enable_media_processor ? ["media"] : [],
     var.enable_first_owner_job ? ["first_owner"] : [],
   )
 
