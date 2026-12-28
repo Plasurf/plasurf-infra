@@ -7,6 +7,8 @@ locals {
   # 앱 저장소에서 파일 이름이나 기준 브랜치를 바꾸면 여기도 바꾼다.
   image_push_workflows = toset([
     "Plasurf/plasurf-infra/.github/workflows/ci.yml@refs/heads/main",
+    "Plasurf/plasurf-api/.github/workflows/image.yml@refs/heads/main",
+    # 회원 API가 main 기준으로 옮기는 동안만 유지한다. main의 첫 업로드를 확인한 뒤 지운다.
     "Plasurf/plasurf-api/.github/workflows/image.yml@refs/heads/dev",
     "Plasurf/plasurf-admin-api/.github/workflows/image.yml@refs/heads/main",
     "Plasurf/plasurf-web/.github/workflows/image.yml@refs/heads/main",
