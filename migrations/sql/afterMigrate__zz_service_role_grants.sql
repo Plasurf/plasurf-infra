@@ -89,12 +89,34 @@ BEGIN
         GRANT INSERT ON media_deletion_jobs TO plasurf_media;
     END IF;
 
-    -- 주기 작업. 감사 이벤트와 파일 삭제 작업은 처리 상태만 바꾸고 내용은 바꿀 수 없다. 나머지 작업의 권한은 구현할 때 추가한다.
+    -- 주기 작업. 감사 이벤트와 파일 삭제 작업은 처리 상태만 바꾸고 내용은 바꿀 수 없다. 계정 파기의 권한은 구현할 때 추가한다.
     IF to_regclass('audit_outbox') IS NOT NULL AND to_regrole('plasurf_worker') IS NOT NULL THEN
         GRANT SELECT, UPDATE (attempt_count, next_attempt_at, lease_until, claim_token, published_at)
             ON audit_outbox TO plasurf_worker;
         GRANT SELECT, UPDATE (status, attempt_count, next_attempt_at, lease_until, claim_token, last_error_code, updated_at, completed_at)
             ON media_deletion_jobs TO plasurf_worker;
+
+        -- 만료 정리. 기한이 지난 행을 지우고 파일 삭제 작업을 등록한다.
+        GRANT SELECT, DELETE ON
+            member_sessions, member_refresh_tokens, email_verifications, member_oauth_requests, signup_sessions,
+            account_consents, profile_username_reservations, post_creation_keys,
+            admin_sessions, admin_account_tokens,
+            reports, report_snapshots, moderation_actions, moderation_action_reports
+        TO plasurf_worker;
+        GRANT DELETE ON audit_outbox TO plasurf_worker;
+        GRANT INSERT ON media_deletion_jobs TO plasurf_worker;
+
+        -- 쓰지 않는 이미지는 상태만 바꾸고 행을 남긴다.
+        GRANT SELECT, UPDATE (status, error_code, source_storage_key, updated_at) ON media TO plasurf_worker;
+        GRANT SELECT, UPDATE (status, error_code, source_storage_key, display_storage_key) ON place_photo_uploads TO plasurf_worker;
+
+        -- 기한과 이미지 연결을 확인하는 컬럼만 읽는다.
+        GRANT SELECT (id, withdrawn_at) ON accounts TO plasurf_worker;
+        GRANT SELECT (id, photo_media_id) ON profiles TO plasurf_worker;
+        GRANT SELECT (media_id) ON profile_place_photos, post_photos TO plasurf_worker;
+
+        -- 행을 잠그려면 한 컬럼 이상의 UPDATE 권한이 필요하다. id 외의 값은 바꿀 수 없다.
+        GRANT UPDATE (id) ON reports, report_snapshots, profiles TO plasurf_worker;
     END IF;
 
     IF to_regprocedure('end_deleted_target_restriction(text, uuid)') IS NOT NULL THEN

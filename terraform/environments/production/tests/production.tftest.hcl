@@ -447,22 +447,32 @@ run "evidence_bucket" {
     override_during = plan
     values          = { email = "worker-account@test-project.iam.gserviceaccount.com", member = "serviceAccount:worker-account@test-project.iam.gserviceaccount.com", name = "projects/test-project/serviceAccounts/worker-account@test-project.iam.gserviceaccount.com" }
   }
+  override_resource {
+    target          = google_service_account.worker["expire"]
+    override_during = plan
+    values          = { email = "expire-account@test-project.iam.gserviceaccount.com", member = "serviceAccount:expire-account@test-project.iam.gserviceaccount.com", name = "projects/test-project/serviceAccounts/expire-account@test-project.iam.gserviceaccount.com" }
+  }
   variables {
-    enable_database         = true
-    enable_media_processor  = true
-    media_processor_image   = "media:1"
-    uploads_bucket_name     = "uploads-x"
-    media_bucket_name       = "media-x"
-    enable_worker_media_job = true
-    worker_image            = "worker:1"
-    enable_api              = true
-    enable_admin_api        = true
-    enable_evidence_bucket  = true
-    evidence_bucket_name    = "evidence-x"
+    enable_database          = true
+    enable_media_processor   = true
+    media_processor_image    = "media:1"
+    uploads_bucket_name      = "uploads-x"
+    media_bucket_name        = "media-x"
+    enable_worker_media_job  = true
+    enable_worker_expire_job = true
+    worker_image             = "worker:1"
+    enable_api               = true
+    enable_admin_api         = true
+    enable_evidence_bucket   = true
+    evidence_bucket_name     = "evidence-x"
   }
   assert {
     condition     = google_storage_bucket.evidence[0].public_access_prevention == "enforced" && google_storage_bucket.evidence[0].uniform_bucket_level_access && google_storage_bucket.evidence[0].soft_delete_policy[0].retention_duration_seconds == 0 && google_storage_bucket.evidence[0].location == google_storage_bucket.media[0].location && google_storage_bucket.evidence[0].storage_class == google_storage_bucket.media[0].storage_class
     error_message = "버킷 설정"
+  }
+  assert {
+    condition     = google_storage_bucket_iam_member.worker_list_evidence[0].bucket == "evidence-x" && toset(google_project_iam_custom_role.object_lister[0].permissions) == toset(["storage.objects.list"]) && google_storage_bucket_iam_member.worker_list_evidence[0].member == "serviceAccount:expire-account@test-project.iam.gserviceaccount.com" && one([for e in google_cloud_run_v2_job.worker["expire"].template[0].template[0].containers[0].env : e.value if e.name == "EVIDENCE_BUCKET"]) == "evidence-x"
+    error_message = "만료 정리 연결"
   }
   assert {
     condition     = "${google_storage_bucket_iam_member.api_read_media[0].member} ${google_storage_bucket_iam_member.api_read_media[0].bucket} ${google_storage_bucket_iam_member.api_read_media[0].role}" == "serviceAccount:api-account@test-project.iam.gserviceaccount.com media-x roles/storage.objectViewer" && "${google_storage_bucket_iam_member.api_create_evidence[0].member} ${google_storage_bucket_iam_member.api_create_evidence[0].bucket} ${google_storage_bucket_iam_member.api_create_evidence[0].role}" == "serviceAccount:api-account@test-project.iam.gserviceaccount.com evidence-x roles/storage.objectCreator"
@@ -489,6 +499,26 @@ run "evidence_bucket" {
 run "evidence_bucket_without_apis" {
   command = plan
   variables {
+    enable_database          = true
+    enable_media_processor   = true
+    media_processor_image    = "media:1"
+    uploads_bucket_name      = "uploads-x"
+    media_bucket_name        = "media-x"
+    enable_worker_media_job  = true
+    enable_worker_expire_job = true
+    worker_image             = "worker:1"
+    enable_evidence_bucket   = true
+    evidence_bucket_name     = "evidence-x"
+  }
+  assert {
+    condition     = length(google_storage_bucket_iam_member.api_read_media) == 0 && length(google_storage_bucket_iam_member.api_create_evidence) == 0 && length(google_service_account_iam_member.admin_api_sign_evidence) == 0
+    error_message = "꺼진 API에 권한 생성"
+  }
+}
+
+run "reject_evidence_without_expire" {
+  command = plan
+  variables {
     enable_database         = true
     enable_media_processor  = true
     media_processor_image   = "media:1"
@@ -499,10 +529,46 @@ run "evidence_bucket_without_apis" {
     enable_evidence_bucket  = true
     evidence_bucket_name    = "evidence-x"
   }
-  assert {
-    condition     = length(google_storage_bucket_iam_member.api_read_media) == 0 && length(google_storage_bucket_iam_member.api_create_evidence) == 0 && length(google_service_account_iam_member.admin_api_sign_evidence) == 0
-    error_message = "꺼진 API에 권한 생성"
+  expect_failures = [var.enable_evidence_bucket]
+}
+
+run "worker_expire_job" {
+  command = plan
+  variables {
+    enable_database          = true
+    enable_worker_expire_job = true
+    worker_image             = "worker:1"
   }
+  assert {
+    condition     = join(",", keys(google_cloud_run_v2_job.worker)) == "expire" && join(" ", google_cloud_run_v2_job.worker["expire"].template[0].template[0].containers[0].args) == "expire" && google_cloud_scheduler_job.worker["expire"].schedule == "0 4 * * *" && google_cloud_scheduler_job.worker["expire"].time_zone == "Asia/Seoul"
+    error_message = "만료 정리 Job과 일정"
+  }
+  assert {
+    condition     = length(google_storage_bucket_iam_member.worker_list_evidence) == 0 && length(google_storage_bucket_iam_member.worker_delete_media) == 0 && length([for e in google_cloud_run_v2_job.worker["expire"].template[0].template[0].containers[0].env : e if endswith(e.name, "_BUCKET")]) == 0
+    error_message = "버킷 없이 권한이나 환경 변수 생성"
+  }
+  assert {
+    condition     = join(",", keys(google_secret_manager_secret_iam_member.reader)) == "db-password-worker worker_expire"
+    error_message = "다른 비밀값을 읽음"
+  }
+}
+
+run "reject_worker_expire_without_db" {
+  command = plan
+  variables {
+    enable_worker_expire_job = true
+    worker_image             = "worker:1"
+  }
+  expect_failures = [var.enable_worker_expire_job]
+}
+
+run "reject_worker_expire_without_image" {
+  command = plan
+  variables {
+    enable_database          = true
+    enable_worker_expire_job = true
+  }
+  expect_failures = [var.worker_image]
 }
 
 run "reject_evidence_without_worker" {
@@ -522,15 +588,16 @@ run "reject_evidence_without_worker" {
 run "reject_shared_evidence_bucket" {
   command = plan
   variables {
-    enable_database         = true
-    enable_media_processor  = true
-    media_processor_image   = "media:1"
-    uploads_bucket_name     = "uploads-x"
-    media_bucket_name       = "media-x"
-    enable_worker_media_job = true
-    worker_image            = "worker:1"
-    enable_evidence_bucket  = true
-    evidence_bucket_name    = "media-x"
+    enable_database          = true
+    enable_media_processor   = true
+    media_processor_image    = "media:1"
+    uploads_bucket_name      = "uploads-x"
+    media_bucket_name        = "media-x"
+    enable_worker_media_job  = true
+    enable_worker_expire_job = true
+    worker_image             = "worker:1"
+    enable_evidence_bucket   = true
+    evidence_bucket_name     = "media-x"
   }
   expect_failures = [var.evidence_bucket_name]
 }

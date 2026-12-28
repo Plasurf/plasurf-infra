@@ -263,8 +263,8 @@ variable "enable_evidence_bucket" {
   type        = bool
   default     = false
   validation {
-    condition     = !var.enable_evidence_bucket || var.enable_worker_media_job
-    error_message = "evidence 버킷을 활성화하려면 사본을 지우는 enable_worker_media_job이 필요합니다."
+    condition     = !var.enable_evidence_bucket || (var.enable_worker_media_job && var.enable_worker_expire_job)
+    error_message = "evidence 버킷을 활성화하려면 사본을 찾아 지우는 enable_worker_media_job과 enable_worker_expire_job이 필요합니다."
   }
 }
 
@@ -324,12 +324,22 @@ variable "enable_worker_media_job" {
   }
 }
 
+variable "enable_worker_expire_job" {
+  description = "만료 데이터 정리 Job과 매일 04:00 일정 생성 여부. plasurf_worker 역할 생성과 마이그레이션 뒤에 켠다."
+  type        = bool
+  default     = false
+  validation {
+    condition     = !var.enable_worker_expire_job || var.enable_database
+    error_message = "만료 데이터 정리 Job을 활성화하려면 enable_database가 필요합니다."
+  }
+}
+
 variable "worker_image" {
   description = "jobs/worker/Dockerfile로 빌드한 이미지 URI. 주기 작업이 함께 쓴다."
   type        = string
   default     = ""
   validation {
-    condition     = !(var.enable_worker_audit_job || var.enable_worker_media_job) || trimspace(var.worker_image) != ""
+    condition     = !(var.enable_worker_audit_job || var.enable_worker_media_job || var.enable_worker_expire_job) || trimspace(var.worker_image) != ""
     error_message = "주기 작업을 활성화하려면 worker_image를 지정하세요."
   }
 }
