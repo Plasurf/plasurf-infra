@@ -258,6 +258,26 @@ variable "consent_job_operators" {
   }
 }
 
+variable "enable_evidence_bucket" {
+  description = "신고 증빙 사진 버킷 생성 여부. 켜면 회원 API가 사본을 만들기 시작하므로 지우는 작업을 먼저 켠다."
+  type        = bool
+  default     = false
+  validation {
+    condition     = !var.enable_evidence_bucket || var.enable_worker_media_job
+    error_message = "evidence 버킷을 활성화하려면 사본을 지우는 enable_worker_media_job이 필요합니다."
+  }
+}
+
+variable "evidence_bucket_name" {
+  description = "신고 증빙 사진 버킷 이름. 전역 고유 이름이어야 한다."
+  type        = string
+  default     = ""
+  validation {
+    condition     = !var.enable_evidence_bucket || (trimspace(var.evidence_bucket_name) != "" && !contains([var.uploads_bucket_name, var.media_bucket_name, var.legal_bucket_name, var.audit_bucket_name], var.evidence_bucket_name))
+    error_message = "evidence 버킷을 활성화하려면 다른 버킷과 겹치지 않는 evidence_bucket_name이 필요합니다."
+  }
+}
+
 variable "enable_audit_bucket" {
   description = "감사 이벤트 보관 버킷 생성 여부"
   type        = bool
