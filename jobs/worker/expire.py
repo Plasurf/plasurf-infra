@@ -314,6 +314,7 @@ def clean(connection: psycopg.Connection, todo: dict[str, Step], run_seconds: fl
             if time.monotonic() >= deadline:
                 log("WARNING", "시간이 다 되어 남은 대상은 다음 실행이 처리한다", task="expire", remaining=list(remaining))
                 log("INFO", "정리한 건수", task="expire", counts=counts)
+                result.limited = True
                 return result
             try:
                 count = step(connection)

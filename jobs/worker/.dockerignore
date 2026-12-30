@@ -4,5 +4,7 @@
 !audit.py
 !expire.py
 !media.py
+!metrics.py
 !purge.py
+!telemetry.py
 !worker.py

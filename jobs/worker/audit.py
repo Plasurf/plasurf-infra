@@ -119,6 +119,8 @@ def send(connection: psycopg.Connection, bucket: storage.Bucket, run_seconds: fl
                 result.succeeded += 1
             else:
                 result.lost += 1
+    else:
+        result.limited = True
     return result
 
 

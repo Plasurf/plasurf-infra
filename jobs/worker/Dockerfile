@@ -3,6 +3,6 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir --require-hashes -r requirements.txt \
  && useradd --system --no-create-home app
-COPY common.py audit.py expire.py media.py purge.py worker.py ./
+COPY common.py audit.py expire.py media.py metrics.py purge.py telemetry.py worker.py ./
 USER app
 ENTRYPOINT ["python", "/app/worker.py"]
