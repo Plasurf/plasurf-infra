@@ -308,6 +308,19 @@ run "reject_consent_without_image" {
   expect_failures = [var.consent_image]
 }
 
+run "database_backup" {
+  command = plan
+  variables { enable_database = true }
+  assert {
+    condition     = google_sql_database_instance.postgres[0].settings[0].backup_configuration[0].location == "asia-northeast3"
+    error_message = "DB 백업이 서울 밖에 저장됨"
+  }
+  assert {
+    condition     = google_sql_database_instance.postgres[0].settings[0].backup_configuration[0].enabled && google_sql_database_instance.postgres[0].settings[0].backup_configuration[0].point_in_time_recovery_enabled
+    error_message = "자동 백업과 시점 복구"
+  }
+}
+
 run "worker_audit_job" {
   command = plan
   variables {
