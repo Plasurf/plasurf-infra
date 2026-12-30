@@ -7,6 +7,11 @@ locals {
 
     # 요청 출처 검증과 초대·재설정 메일의 링크에 함께 쓴다.
     ADMIN_ALLOWED_ORIGIN = "https://${var.admin_domain}"
+
+    # 앱 지표. 켰는데 프로젝트나 리전이 없으면 앱이 시작하지 않는다.
+    ADMIN_METRICS_ENABLED    = "true"
+    ADMIN_METRICS_PROJECT_ID = var.project_id
+    ADMIN_METRICS_LOCATION   = var.region
     },
     # 발송기를 지정하지 않으면 메일 발송은 늘 실패로 기록된다.
     var.enable_admin_email ? { ADMIN_MAIL_SENDER = "resend" } : {},
@@ -126,7 +131,7 @@ resource "google_cloud_run_v2_service" "admin_api" {
     ]
   }
 
-  depends_on = [google_secret_manager_secret_iam_member.reader]
+  depends_on = [google_project_iam_member.metrics_writer, google_secret_manager_secret_iam_member.reader]
 }
 
 # 초대·재설정 화면의 일회용 토큰이 쿼리에 있으면 요청 로그에 남으므로 저장하지 않는다.

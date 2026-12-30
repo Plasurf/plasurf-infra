@@ -169,6 +169,18 @@ run "admin_api_only" {
     error_message = "관리자 비밀값 권한 범위"
   }
   assert {
+    condition = { for e in google_cloud_run_v2_service.admin_api[0].template[0].containers[0].env : e.name => e.value if strcontains(e.name, "METRICS_") } == {
+      ADMIN_METRICS_ENABLED    = "true"
+      ADMIN_METRICS_PROJECT_ID = "test-project"
+      ADMIN_METRICS_LOCATION   = "asia-northeast3"
+    }
+    error_message = "관리자 API의 지표 전송 설정"
+  }
+  assert {
+    condition     = keys(google_project_iam_member.metrics_writer) == ["admin_api"]
+    error_message = "관리자 API의 지표 쓰기 권한"
+  }
+  assert {
     condition     = !google_cloud_run_v2_service.admin_api[0].invoker_iam_disabled && google_cloud_run_v2_service.admin_api[0].ingress == "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER"
     error_message = "관리자 API 공개"
   }
