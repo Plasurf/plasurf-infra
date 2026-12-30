@@ -230,17 +230,17 @@ Terraform이 만든 값은 두 단계로 바꾼다. 새 값을 만드는 것만�
 
 ## 감사 이벤트 전송
 
-`plasurf-worker-audit` Job이 5분마다 `audit_outbox`의 감사 이벤트를 `audit` 버킷에 보낸다. 동작은 [worker 안내](../../../jobs/worker/README.md#감사-이벤트-전송)에 있다.
+`plasurf-worker-audit` Job이 15분마다 `audit_outbox`의 감사 이벤트를 `audit` 버킷에 보낸다. 동작은 [worker 안내](../../../jobs/worker/README.md#감사-이벤트-전송)에 있다.
 
 1. DB에 `plasurf_worker` 역할을 만들고 마이그레이션을 실행한다. 역할을 나중에 만들었다면 migrate Job을 다시 실행해야 권한이 부여된다.
 2. `audit_bucket_name`과 `audit_bucket_viewers`를 지정하고 `enable_audit_bucket = true`로 적용한다. **저장한 기록은 366일 동안 지울 수 없으므로** 시험용 파일을 올리지 않는다. 보관 정책은 아직 잠그지 않아 버킷 관리자가 바꿀 수 있다.
 3. CI 결과 요약의 digest를 `worker_image`에 `.../worker@sha256:...` 형식으로 지정하고 `enable_worker_audit_job = true`로 적용한다. 일정이 바로 시작된다. 이미지는 Terraform이 관리하므로 새 버전도 이 값을 바꿔 적용한다.
-4. 관리자 초대처럼 감사 이벤트가 생기는 동작을 한 번 하고, 5분 뒤 Job이 성공했는지와 버킷에 파일이 생겼는지 확인한다.
+4. 관리자 초대처럼 감사 이벤트가 생기는 동작을 한 번 하고, 15분 뒤 Job이 성공했는지와 버킷에 파일이 생겼는지 확인한다.
 5. 같은 이벤트를 다시 보내도 성공하는지 확인한다. worker에는 덮어쓰기 권한이 없어, 파일이 이미 있을 때 Cloud Storage가 `412`가 아니라 `403`으로 답하면 재전송이 계속 실패한다. 공식 문서에 어느 쪽인지 나와 있지 않다. DB 담당자가 확인용 이벤트 한 건의 `published_at`을 비우고 다음 실행 결과를 본다.
 
 ## 파일 삭제
 
-`plasurf-worker-media` Job이 10분마다 `media_deletion_jobs`에 등록된 파일을 `uploads`와 `media` 버킷에서 지운다. **지운 파일은 되돌릴 수 없다.** 동작은 [worker 안내](../../../jobs/worker/README.md#파일-삭제)에 있다.
+`plasurf-worker-media` Job이 30분마다 `media_deletion_jobs`에 등록된 파일을 `uploads`와 `media` 버킷에서 지운다. **지운 파일은 되돌릴 수 없다.** 동작은 [worker 안내](../../../jobs/worker/README.md#파일-삭제)에 있다.
 
 1. V19까지 마이그레이션을 실행하고 회원 API, 이미지 처리기, 관리자 API가 `bucket_code`를 쓰는 버전인지 확인한다. 이전 버전이 등록한 작업은 처리하지 않고 남는다.
 2. 이미지 처리기를 켠 상태에서 `worker_image`를 지정하고 `enable_worker_media_job = true`로 적용한다. 일정이 바로 시작된다.
@@ -268,10 +268,10 @@ Terraform이 만든 값은 두 단계로 바꾼다. 새 값을 만드는 것만�
 
 ## 작업 적체 집계
 
-`plasurf-worker-metrics` Job이 5분마다 밀린 작업과 오래 처리되지 않은 이미지를 세어 Cloud Monitoring에 보낸다. 데이터는 바꾸지 않는다. 지표의 뜻은 [worker 안내](../../../jobs/worker/README.md#지표)에 있다.
+`plasurf-worker-metrics` Job이 15분마다 밀린 작업과 오래 처리되지 않은 이미지를 세어 Cloud Monitoring에 보낸다. 데이터는 바꾸지 않는다. 지표의 뜻은 [worker 안내](../../../jobs/worker/README.md#지표)에 있다.
 
 1. 마이그레이션을 실행하고 `worker_image`를 지정한 뒤 `enable_worker_metrics_job = true`로 적용한다. 다른 주기 작업보다 먼저 켜도 된다.
-2. 5분 뒤 Job이 성공했는지, 측정항목 탐색기에서 `plasurf.audit_outbox.unpublished`가 보이는지 확인한다. 권한을 준 직후에는 `HTTP_403`으로 실패할 수 있다.
+2. 15분 뒤 Job이 성공했는지, 측정항목 탐색기에서 `plasurf.audit_outbox.unpublished`가 보이는지 확인한다. 권한을 준 직후에는 `HTTP_403`으로 실패할 수 있다.
 3. 다른 주기 작업은 켜면 실행 결과(`plasurf.worker.run.*`)를 스스로 보낸다. 별도 설정은 없다.
 
 ## SGIS 행정구역 조회
@@ -282,7 +282,19 @@ Terraform이 만든 값은 두 단계로 바꾼다. 새 값을 만드는 것만�
 2. [SGIS 연결](#sgis-연결)의 1~2번대로 운영용 키를 등록한다. 관리자 API와 같은 키를 쓴다.
 3. `worker_image`를 지정하고 `enable_worker_sgis_job = true`로 적용한다. 일정은 만들지 않는다.
 4. `gcloud run jobs execute plasurf-worker-sgis --region=asia-northeast3 --project=PROJECT_ID --wait`를 반복해 1,000건을 시험한다. 한 번에 최대 100건이다. 로그의 `counts`와 `place_region_lookups`로 성공률과 오류 종류를 확인한다.
-5. 문제가 없으면 `enable_worker_sgis_schedule = true`로 적용한다. 5분마다 실행한다.
+5. 문제가 없으면 `enable_worker_sgis_schedule = true`와 `worker_sgis_interval_minutes = 5`로 적용한다. 첫 적재분을 처리하는 동안에만 5분마다 실행한다.
+6. DB 담당자가 남은 건수를 확인한다. `not_tried`가 0이면 첫 적재분을 모두 한 번씩 조회한 것이다.
+
+   ```sql
+   SELECT count(*) FILTER (WHERE l.place_id IS NULL) AS not_tried,
+          count(*) FILTER (WHERE l.status = 'RETRY_WAIT') AS retry_wait,
+          count(*) FILTER (WHERE l.status = 'FAILED') AS failed,
+          count(*) FILTER (WHERE l.status = 'NO_CODE') AS no_code
+   FROM places p LEFT JOIN place_region_lookups l ON l.place_id = p.id
+   WHERE p.sigungu_code IS NULL;
+   ```
+
+7. `worker_sgis_interval_minutes = 15`로 되돌려 적용한다. 재시도를 기다리는 건은 15분 주기로 처리한다. 되돌리지 않으면 실행 횟수만큼 비용이 계속 나온다.
 
 하루 상한은 `worker_sgis_daily_cap`(기본 30,000회)이다. 키의 하루 한도 50,000회를 관리자 API와 나눠 쓰므로 그보다 작게 둔다. Job이 실패하면 `sgis_daily_usage`의 `stop_reason`을 확인한다. `AUTH_OR_CONFIG`이면 키를 확인해 고치고, 다음 실행이 성공하면 사유가 저절로 비워진다.
 

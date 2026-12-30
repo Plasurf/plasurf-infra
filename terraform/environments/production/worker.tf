@@ -4,12 +4,12 @@ locals {
     for task, worker in {
       audit = {
         enabled  = var.enable_worker_audit_job
-        schedule = "*/5 * * * *"
+        schedule = "*/15 * * * *"
         env      = { AUDIT_BUCKET = one(google_storage_bucket.audit[*].name) }
       }
       media = {
         enabled  = var.enable_worker_media_job
-        schedule = "*/10 * * * *"
+        schedule = "*/30 * * * *"
         env = merge(
           {
             MEDIA_BUCKET   = one(google_storage_bucket.media[*].name)
@@ -25,7 +25,7 @@ locals {
       }
       metrics = {
         enabled  = var.enable_worker_metrics_job
-        schedule = "*/5 * * * *"
+        schedule = "*/15 * * * *"
         env      = {}
       }
       purge = {
@@ -36,7 +36,7 @@ locals {
       sgis = {
         enabled = var.enable_worker_sgis_job
         # 직접 실행해 시험한 뒤에 일정을 켠다.
-        schedule = var.enable_worker_sgis_schedule ? "*/5 * * * *" : null
+        schedule = var.enable_worker_sgis_schedule ? "*/${var.worker_sgis_interval_minutes} * * * *" : null
         env      = { SGIS_DAILY_CAP = tostring(var.worker_sgis_daily_cap) }
         # 하루 호출 한도가 키 단위라 관리자 API와 같은 키를 쓴다.
         secrets = { SGIS_CONSUMER_KEY = "admin-sgis-consumer-key", SGIS_CONSUMER_SECRET = "admin-sgis-consumer-secret" }
@@ -108,7 +108,7 @@ resource "google_cloud_run_v2_job" "worker" {
       service_account = google_service_account.worker[each.key].email
       # 남은 건은 다음 일정이 처리하므로 바로 다시 실행하지 않는다.
       max_retries = 0
-      # 가장 짧은 실행 주기 5분과 common.py의 점유 시간 5분보다 짧아야 한다.
+      # 가장 짧은 실행 주기 5분(SGIS 첫 적재)과 common.py의 점유 시간 5분보다 짧아야 한다.
       timeout = "240s"
 
       containers {

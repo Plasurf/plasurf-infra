@@ -335,7 +335,7 @@ run "worker_audit_job" {
     error_message = "작업 종류, 제한 시간 또는 재시도"
   }
   assert {
-    condition     = google_cloud_scheduler_job.worker["audit"].schedule == "*/5 * * * *" && google_cloud_scheduler_job.worker["audit"].http_target[0].uri == "https://run.googleapis.com/v2/projects/test-project/locations/asia-northeast3/jobs/plasurf-worker-audit:run"
+    condition     = google_cloud_scheduler_job.worker["audit"].schedule == "*/15 * * * *" && google_cloud_scheduler_job.worker["audit"].http_target[0].uri == "https://run.googleapis.com/v2/projects/test-project/locations/asia-northeast3/jobs/plasurf-worker-audit:run"
     error_message = "실행 일정"
   }
   assert {
@@ -376,7 +376,7 @@ run "worker_media_job" {
     error_message = "버킷 환경 변수"
   }
   assert {
-    condition     = google_cloud_scheduler_job.worker["media"].schedule == "*/10 * * * *" && google_cloud_scheduler_job.worker["media"].http_target[0].uri == "https://run.googleapis.com/v2/projects/test-project/locations/asia-northeast3/jobs/plasurf-worker-media:run" && google_cloud_run_v2_job_iam_member.scheduler_worker["media"].name == "plasurf-worker-media"
+    condition     = google_cloud_scheduler_job.worker["media"].schedule == "*/30 * * * *" && google_cloud_scheduler_job.worker["media"].http_target[0].uri == "https://run.googleapis.com/v2/projects/test-project/locations/asia-northeast3/jobs/plasurf-worker-media:run" && google_cloud_run_v2_job_iam_member.scheduler_worker["media"].name == "plasurf-worker-media"
     error_message = "실행 일정"
   }
 }
@@ -561,7 +561,7 @@ run "worker_metrics_job" {
     worker_image              = "worker:1"
   }
   assert {
-    condition     = join(" ", google_cloud_run_v2_job.worker["metrics"].template[0].template[0].containers[0].args) == "metrics" && google_cloud_scheduler_job.worker["metrics"].schedule == "*/5 * * * *"
+    condition     = join(" ", google_cloud_run_v2_job.worker["metrics"].template[0].template[0].containers[0].args) == "metrics" && google_cloud_scheduler_job.worker["metrics"].schedule == "*/15 * * * *"
     error_message = "적체 집계 Job과 일정"
   }
   assert {
@@ -622,13 +622,34 @@ run "worker_sgis_schedule" {
     worker_image                = "worker:1"
   }
   assert {
-    condition     = google_cloud_scheduler_job.worker["sgis"].schedule == "*/5 * * * *" && keys(google_cloud_run_v2_job_iam_member.scheduler_worker) == ["metrics", "sgis"]
+    condition     = google_cloud_scheduler_job.worker["sgis"].schedule == "*/15 * * * *" && keys(google_cloud_run_v2_job_iam_member.scheduler_worker) == ["metrics", "sgis"]
     error_message = "SGIS 일정"
   }
   assert {
     condition     = !contains(keys(google_secret_manager_secret_iam_member.reader), "admin-sgis-consumer-key worker_metrics") && length([for e in google_cloud_run_v2_job.worker["metrics"].template[0].template[0].containers[0].env : e if startswith(e.name, "SGIS_")]) == 0
     error_message = "다른 Job에 SGIS 설정 연결"
   }
+}
+
+run "worker_sgis_initial_load" {
+  command = plan
+  variables {
+    enable_database              = true
+    enable_worker_sgis_job       = true
+    enable_worker_sgis_schedule  = true
+    worker_sgis_interval_minutes = 5
+    worker_image                 = "worker:1"
+  }
+  assert {
+    condition     = google_cloud_scheduler_job.worker["sgis"].schedule == "*/5 * * * *"
+    error_message = "SGIS 첫 적재 일정"
+  }
+}
+
+run "reject_worker_sgis_interval" {
+  command = plan
+  variables { worker_sgis_interval_minutes = 10 }
+  expect_failures = [var.worker_sgis_interval_minutes]
 }
 
 run "reject_worker_sgis_without_db" {
