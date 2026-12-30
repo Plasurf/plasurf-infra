@@ -126,16 +126,15 @@ class MediaTest(unittest.TestCase):
     def test_holds_jobs_without_connected_bucket(self):
         key = f"reports/{uuid.uuid4()}/x.webp"
         self.upload(key)
-        unknown, evidence = self.add(None, key), self.add("evidence", key)
+        evidence = self.add("evidence", key)
 
         with mock.patch.dict(os.environ, {"EVIDENCE_BUCKET": ""}):
             self.assertEqual(0, worker.main(["media"]))
 
-        for job_id in (unknown, evidence):
-            self.assertEqual(("QUEUED", 0), self.row(job_id)[:2])
+        self.assertEqual(("QUEUED", 0), self.row(evidence)[:2])
         self.assertEqual({"uploads", "media", "evidence"}, set(self.left(key)))
         warning = json.loads(self.output.getvalue().splitlines()[0])
-        self.assertEqual(("WARNING", 2), (warning["severity"], warning["held"]))
+        self.assertEqual(("WARNING", 1), (warning["severity"], warning["held"]))
 
     def test_missing_bucket_completes_nothing(self):
         # 이름이 틀린 버킷의 404를 "이미 지워짐"으로 기록하면 안 된다.

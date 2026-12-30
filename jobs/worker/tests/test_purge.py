@@ -270,7 +270,7 @@ class PurgeTest(unittest.TestCase):
         account = self.account()
         self.profile(account)
         removed = self.profile(account, deleted=True)
-        self.add("media_deletion_jobs", id=uuid.uuid4(), owner_profile_id=removed, object_key="k", status="RETRY_WAIT", created_at="now", updated_at="now")
+        self.add("media_deletion_jobs", id=uuid.uuid4(), owner_profile_id=removed, bucket_code="media", object_key="k", status="RETRY_WAIT", created_at="now", updated_at="now")
         self.assertEqual(0, worker.main(["purge"]))
         self.assertEqual("PURGING", self.status(account))
         self.finish_files()

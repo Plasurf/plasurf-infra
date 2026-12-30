@@ -400,9 +400,9 @@ class ExpireTest(unittest.TestCase):
         return key, str(self.bucket.get_blob(key).generation)
 
     def test_unlinked_evidence(self):
-        linked, unlinked, queued, held, other = self.copy(), self.copy(), self.copy(), self.copy(), self.copy("reports/readme.txt")
+        linked, unlinked, queued, other_bucket, other = self.copy(), self.copy(), self.copy(), self.copy(), self.copy("reports/readme.txt")
         self.report(self.snapshot(linked), "1 minute")
-        for key, bucket in ((queued[0], "'evidence'"), (held[0], "NULL")):
+        for key, bucket in ((queued[0], "'evidence'"), (other_bucket[0], "'media'")):
             self.add("media_deletion_jobs", bucket_code=bucket, object_key=f"'{key}'", status="'RETRY_WAIT'", next_attempt_at="now() + interval '1 hour'", created_at="now()", updated_at="now()")
 
         # 방금 만든 사본은 접수 중일 수 있어 두고 본다.
@@ -411,7 +411,7 @@ class ExpireTest(unittest.TestCase):
 
         with mock.patch.object(expire, "EVIDENCE_GRACE", timedelta(0)), mock.patch.object(expire, "BATCH", 2):
             self.assertEqual(0, self.expire().failed, self.output.getvalue())
-            self.assertEqual({("evidence", *unlinked, None), ("evidence", *held, None)}, self.jobs())
+            self.assertEqual({("evidence", *unlinked, None), ("evidence", *other_bucket, None)}, self.jobs())
             self.expire()
             self.assertEqual(2, len(self.jobs()))
 

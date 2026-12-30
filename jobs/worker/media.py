@@ -18,7 +18,7 @@ from common import CLAIM_SIZE, LEASE, RUN_SECONDS, STORAGE_ERRORS, ConfigError, 
 # 한 번 실행할 때 처리할 건수
 RUN_LIMIT = 200
 
-# 버킷이 비어 있거나 이 실행에 연결되지 않은 작업은 가져가지 않는다.
+# 버킷이 이 실행에 연결되지 않은 작업은 가져가지 않는다.
 CLAIM = """
 WITH due AS (
     SELECT id FROM media_deletion_jobs
@@ -53,7 +53,7 @@ WHERE id = %s AND claim_token = %s
 
 COUNT_HELD = """
 SELECT count(*) FROM media_deletion_jobs
-WHERE status <> 'COMPLETED' AND (bucket_code IS NULL OR bucket_code <> ALL(%s))
+WHERE status <> 'COMPLETED' AND bucket_code <> ALL(%s)
 """
 
 
@@ -130,5 +130,5 @@ def run(connection: psycopg.Connection) -> Result:
     result = remove(connection, buckets)
     held = connection.execute(COUNT_HELD, (list(buckets),)).fetchone()[0]
     if held:
-        log("WARNING", "버킷이 비어 있거나 연결되지 않아 처리하지 않은 작업이 있다", task="media", held=held)
+        log("WARNING", "버킷이 연결되지 않아 처리하지 않은 작업이 있다", task="media", held=held)
     return result

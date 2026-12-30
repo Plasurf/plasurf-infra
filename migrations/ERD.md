@@ -1422,7 +1422,7 @@ DB 참조를 정리한 뒤에도 객체 저장소의 파일 삭제를 재시도�
 | `id` | `uuid` | 필수 | PK |
 | `account_purge_job_id` | `uuid` | 선택 | FK → `account_purge_jobs.id`. 계정 파기가 기다리는 파일 작업 |
 | `owner_profile_id` | `uuid` | 조건부 | FK → `profiles.id`. 회원 업로드 원본·표시용 파일 삭제에는 필수. 공용 장소 사진·신고 증빙에는 비움 |
-| `bucket_code` | `text` | 필수 | 삭제 대상 버킷 코드. `uploads`, `media`, `evidence`만 허용. 기존 행 이관 기간에는 값이 비어 있을 수 있음 |
+| `bucket_code` | `text` | 필수 | 삭제 대상 버킷 코드. `uploads`, `media`, `evidence`만 허용. |
 | `object_key` | `text` | 필수 | 삭제할 객체 키 |
 | `object_version` | `text` | 선택 | 삭제할 특정 객체 버전 |
 | `status` | `text` | 필수 | `QUEUED`, `RUNNING`, `RETRY_WAIT`, `COMPLETED` |
