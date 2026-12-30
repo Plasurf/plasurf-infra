@@ -89,7 +89,7 @@ class MetricsTest(unittest.TestCase):
                 (uuidv7(), 'X', '{}', now() - interval '9 days', now(), now())""")
         for status, count in (("QUEUED", 1), ("RUNNING", 1), ("RETRY_WAIT", 3), ("COMPLETED", 1)):
             for _ in range(count):
-                self.admin.execute("INSERT INTO media_deletion_jobs (id, object_key, status, created_at, updated_at) VALUES (uuidv7(), 'secret-key', %s, now(), now())", (status,))
+                self.admin.execute("INSERT INTO media_deletion_jobs (id, bucket_code, object_key, status, created_at, updated_at) VALUES (uuidv7(), 'media', 'secret-key', %s, now(), now())", (status,))
             for _ in range(2 if status == "RETRY_WAIT" else 1):
                 self.admin.execute("INSERT INTO account_purge_jobs (id, account_id, status, created_at, updated_at) VALUES (uuidv7(), gen_random_uuid(), %s, now(), now())", (status,))
         for status, upload, count in (("PENDING", "-5 minutes -1 second", 4), ("PENDING", "-4 minutes", 1), ("READY", "-1 day", 1)):
