@@ -2,3 +2,4 @@ google-cloud-storage
 opentelemetry-exporter-otlp-proto-common
 opentelemetry-sdk
 psycopg[binary]
+requests

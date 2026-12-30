@@ -33,8 +33,17 @@ locals {
         schedule = "0 * * * *"
         env      = {}
       }
+      sgis = {
+        enabled = var.enable_worker_sgis_job
+        # 직접 실행해 시험한 뒤에 일정을 켠다.
+        schedule = var.enable_worker_sgis_schedule ? "*/5 * * * *" : null
+        env      = { SGIS_DAILY_CAP = tostring(var.worker_sgis_daily_cap) }
+        # 하루 호출 한도가 키 단위라 관리자 API와 같은 키를 쓴다.
+        secrets = { SGIS_CONSUMER_KEY = "admin-sgis-consumer-key", SGIS_CONSUMER_SECRET = "admin-sgis-consumer-secret" }
+      }
     } : task => worker if worker.enabled
   }
+  scheduled_workers = { for task, worker in local.workers : task => worker if worker.schedule != null }
 }
 
 resource "google_service_account" "worker" {
@@ -137,6 +146,18 @@ resource "google_cloud_run_v2_job" "worker" {
             }
           }
         }
+        dynamic "env" {
+          for_each = try(each.value.secrets, {})
+          content {
+            name = env.key
+            value_source {
+              secret_key_ref {
+                secret  = google_secret_manager_secret.app[env.value].secret_id
+                version = local.secret_versions[env.value]
+              }
+            }
+          }
+        }
       }
 
       vpc_access {
@@ -154,22 +175,22 @@ resource "google_cloud_run_v2_job" "worker" {
 
 # 일정에 따라 Job을 시작하는 계정. 인자와 환경 변수는 바꿀 수 없다.
 resource "google_service_account" "scheduler" {
-  count        = length(local.workers) > 0 ? 1 : 0
+  count        = length(local.scheduled_workers) > 0 ? 1 : 0
   account_id   = "plasurf-scheduler"
   display_name = "Plasurf worker schedule"
   depends_on   = [google_project_service.api]
 }
 
 resource "google_cloud_run_v2_job_iam_member" "scheduler_worker" {
-  for_each = google_cloud_run_v2_job.worker
-  name     = each.value.name
-  location = each.value.location
+  for_each = local.scheduled_workers
+  name     = google_cloud_run_v2_job.worker[each.key].name
+  location = var.region
   role     = "roles/run.invoker"
   member   = google_service_account.scheduler[0].member
 }
 
 resource "google_cloud_scheduler_job" "worker" {
-  for_each         = local.workers
+  for_each         = local.scheduled_workers
   name             = "plasurf-worker-${each.key}"
   region           = var.region
   schedule         = each.value.schedule

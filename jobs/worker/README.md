@@ -9,7 +9,7 @@
 | `expire` | 보관 기한이 지난 데이터를 지우고 쓰지 않는 파일의 삭제 작업을 등록 | 구현 |
 | `purge` | 복구 기한이 지난 계정을 파기 | 구현 |
 | `metrics` | 밀린 작업과 오래 처리되지 않은 이미지를 세어 지표로 전송 | 구현 |
-| | SGIS 행정구역 조회 | 미구현 |
+| `sgis` | 시·군·구 코드가 빈 장소를 SGIS에서 좌표로 조회해 행정구역을 채움 | 구현 |
 
 - `worker.py`: 진입점, 종료 코드와 실행 결과 로그
 - `common.py`: 환경 변수, JSON 로그, DB 접속, 점유 시간과 재시도 간격
@@ -18,9 +18,10 @@
 - `media.py`: 파일 삭제
 - `metrics.py`: 작업 적체 집계
 - `purge.py`: 계정 파기
+- `sgis.py`: SGIS 행정구역 조회
 - `telemetry.py`: 지표 전송
 
-모두 처리하면 종료 코드 0, 하나라도 실패하거나 시작하지 못하면 1, 인자가 잘못되면 2다. 로그에는 건수와 이벤트·작업 ID, 오류 종류만 남기고 이벤트 내용과 파일 키는 남기지 않는다.
+모두 처리하면 종료 코드 0, 하나라도 실패하거나 시작하지 못하면 1, 인자가 잘못되면 2다. 로그에는 건수와 이벤트·작업 ID, 오류 종류만 남기고 이벤트 내용, 파일 키, SGIS 요청 주소와 응답은 남기지 않는다.
 
 ## 점유와 재시도
 
@@ -87,6 +88,26 @@
 - `bucket_code`가 비어 있는 삭제 작업이 남은 계정은 파기가 끝나지 않는다. `media` 작업의 `held` 경고를 확인한다.
 - 파일을 지운 뒤에도 `media` 행은 남긴다. 명세에 지우는 시점이 없다.
 
+## SGIS 행정구역 조회
+
+`places.sigungu_code`가 빈 장소를 5분마다 최대 100건 조회한다. 관리자가 등록하거나 좌표를 바꾼 장소를 먼저, 나머지는 등록 순서대로 처리한다. [처리 기준](../../../plasurf-docs/design/external-integrations.md), [실행 기준](../../../plasurf-docs/infrastructure/operations.md)
+
+| 결과 | 처리 |
+|---|---|
+| 시·군·구 코드 확인 | 지역명과 코드를 저장하고 조회 상태를 지운다 |
+| 결과나 코드 없음 | 확인한 지역명만 저장하고 `NO_CODE`로 기록한다. 이름도 없으면 기존 지역명을 유지한다. 다시 조회하지 않는다 |
+| 시간 초과, 네트워크, HTTP 오류, 알 수 없는 응답 | 15분, 1시간, 6시간, 24시간 뒤 다시 조회하고 다섯 번째도 실패하면 `FAILED`로 기록한다 |
+| 알 수 없는 오류가 연속 5건 | 실행을 멈추고 실패로 끝낸다 |
+| `-401`, HTTP 401·403, 토큰 발급 거절 | 실행을 멈추고 실패로 끝낸다. 장소의 시도 횟수는 늘리지 않는다. 다음 실행에서 토큰부터 다시 확인한다 |
+| 하루 상한 도달 | 멈추고 다음 한국 날짜에 다시 시작한다 |
+
+- 호출은 1초에 한 번까지 하고, 시작한 지 3분이 지나면 새로 조회하지 않는다. 앞 실행이 남아 있으면 건너뛴다.
+- 토큰 발급과 조회는 보내기 전에 `sgis_daily_usage`에 센다. 직접 실행한 것도 같은 상한에 포함된다. 관리자 API의 호출은 포함되지 않는다.
+- 조회하는 동안 좌표나 관리자 변경 시각이 바뀌었거나 코드가 채워졌으면 결과를 버린다. `edit_version`과 `updated_at`은 바꾸지 않는다.
+- `NO_CODE`나 `FAILED`인 장소를 다시 조회하려면 DB 담당자가 `place_region_lookups`의 행을 지운다.
+- 공급자의 하루 한도 초과를 알리는 오류 코드는 공식 문서에 없다. 확인하면 `sgis.py`의 `PROVIDER_LIMIT_CODES`에 넣는다. 그 전에는 알 수 없는 오류로 처리한다.
+- 재시도를 예약한 건은 로그의 `deferred`에 남고 종료 코드를 바꾸지 않는다.
+
 ## 지표
 
 `PLASURF_METRICS_ENABLED`가 `true`이면 Google Telemetry API로 보내 Cloud Monitoring에 쌓는다. [지표 목록](../../../plasurf-docs/infrastructure/operations.md#앱에서-보내는-지표) 지표 이름은 명세에 없어 이 저장소에서 정했다.
@@ -107,7 +128,7 @@
 
 | 지표 | 값 |
 |---|---|
-| `plasurf.worker.run.succeeded`, `plasurf.worker.run.failed` | 처리 건수와 실패 건수. `expire`의 실패는 대상 수다 |
+| `plasurf.worker.run.succeeded`, `plasurf.worker.run.failed` | 처리 건수와 실패 건수. `expire`의 실패는 대상 수이고, `sgis`의 실패에는 재시도를 예약한 건도 들어간다 |
 | `plasurf.worker.run.duration` | 실행 시간(초) |
 | `plasurf.worker.run.limit_reached` | 건수나 시간 상한까지 실행했으면 1. 이어지면 처리가 밀리고 있는 것이다 |
 
@@ -124,10 +145,12 @@
 | `AUDIT_BUCKET` | `audit` 작업의 버킷 이름 |
 | `UPLOADS_BUCKET`, `MEDIA_BUCKET` | `media` 작업의 원본·표시용 파일 버킷 이름 |
 | `EVIDENCE_BUCKET` | `media`와 `expire` 작업의 신고 증빙 버킷 이름. 비워 두면 증빙 삭제 작업을 처리하지 않고, 연결되지 않은 사본도 찾지 않는다 |
+| `SGIS_CONSUMER_KEY`, `SGIS_CONSUMER_SECRET` | `sgis` 작업의 SGIS 서비스 ID와 보안 키. Secret Manager에 둔다 |
+| `SGIS_DAILY_CAP` | `sgis` 작업의 하루 호출 상한 |
 
 ## 테스트와 의존성
 
-Docker가 필요하다. 임시 PostgreSQL에 실제 마이그레이션을 적용하고, `plasurf_worker` 권한과 가짜 저장소로 테스트한다.
+Docker가 필요하다. 임시 PostgreSQL에 실제 마이그레이션을 적용하고, `plasurf_worker` 권한과 가짜 저장소·SGIS 서버로 테스트한다.
 
 ```sh
 jobs/worker/tests/run.sh

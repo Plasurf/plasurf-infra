@@ -8,7 +8,7 @@ locals {
     "db-password-admin"               = ["admin_api", "first_owner"]
     "db-password-consent"             = ["consent"]
     "db-password-media"               = ["media"]
-    "db-password-worker"              = ["worker_audit", "worker_expire", "worker_media", "worker_metrics", "worker_purge"]
+    "db-password-worker"              = ["worker_audit", "worker_expire", "worker_media", "worker_metrics", "worker_purge", "worker_sgis"]
     "member-access-token-signing-key" = ["api"]
     "member-email-code-hmac-key"      = ["api"]
     "member-login-throttle-hmac-key"  = ["api"]
@@ -23,8 +23,8 @@ locals {
     "admin-resend-api-key"            = ["admin_api", "first_owner"]
     "admin-storage-hmac-access-id"    = ["admin_api"]
     "admin-storage-hmac-secret"       = ["admin_api"]
-    "admin-sgis-consumer-key"         = ["admin_api"]
-    "admin-sgis-consumer-secret"      = ["admin_api"]
+    "admin-sgis-consumer-key"         = ["admin_api", "worker_sgis"]
+    "admin-sgis-consumer-secret"      = ["admin_api", "worker_sgis"]
     "admin-first-owner-email"         = ["first_owner"]
   }
 

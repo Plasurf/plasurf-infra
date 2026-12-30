@@ -11,7 +11,7 @@ sql -c "REVOKE ALL ON ALL TABLES IN SCHEMA public FROM plasurf_member"
 migrate
 equals "다시 실행하면 권한 복구" "4" <<<"$GRANTED"
 
-equals "권한 없는 테이블" "admin_account_tokens,admin_accounts,admin_role_assignments,admin_roles,admin_sessions,flyway_schema_history" <<<"SELECT string_agg(relname,',' ORDER BY relname) FROM pg_class WHERE relnamespace='public'::regnamespace AND relkind='r' AND NOT has_table_privilege('plasurf_member',oid,'SELECT,INSERT,UPDATE,DELETE')"
+equals "권한 없는 테이블" "admin_account_tokens,admin_accounts,admin_role_assignments,admin_roles,admin_sessions,flyway_schema_history,place_region_lookups,sgis_daily_usage" <<<"SELECT string_agg(relname,',' ORDER BY relname) FROM pg_class WHERE relnamespace='public'::regnamespace AND relkind='r' AND NOT has_table_privilege('plasurf_member',oid,'SELECT,INSERT,UPDATE,DELETE')"
 
 A="SET ROLE plasurf_member;"
 for statement in \
