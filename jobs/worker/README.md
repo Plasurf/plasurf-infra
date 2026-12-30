@@ -31,7 +31,7 @@
 |---|---|
 | Job 제한 시간 | 4분 |
 | 점유 시간 | 5분. 실행이 중단되면 이 시간이 지난 뒤 다음 실행이 처리한다 |
-| 재시도 간격 | 1분부터 두 배씩, 최대 1시간. 횟수 제한 없음 |
+| 재시도 간격 | 1분부터 두 배씩, 최대 1시간. 횟수 제한 없음. 이 시간이 지난 뒤 처음 도는 실행이 처리한다 |
 | 새 건을 시작하는 시간 | 실행 후 150초까지. 명세에 없어 이 저장소에서 정했다 |
 
 ## 감사 이벤트 전송
@@ -90,7 +90,7 @@
 
 ## SGIS 행정구역 조회
 
-`places.sigungu_code`가 빈 장소를 5분마다 최대 100건 조회한다. 관리자가 등록하거나 좌표를 바꾼 장소를 먼저, 나머지는 등록 순서대로 처리한다. [처리 기준](../../../plasurf-docs/design/external-integrations.md), [실행 기준](../../../plasurf-docs/infrastructure/operations.md)
+`places.sigungu_code`가 빈 장소를 15분마다 최대 100건 조회한다. 상권정보 첫 적재분을 처리하는 동안에는 5분마다 실행한다. 관리자가 등록하거나 좌표를 바꾼 장소를 먼저, 나머지는 등록 순서대로 처리한다. [처리 기준](../../../plasurf-docs/design/external-integrations.md), [실행 기준](../../../plasurf-docs/infrastructure/operations.md)
 
 | 결과 | 처리 |
 |---|---|
@@ -112,7 +112,7 @@
 
 `PLASURF_METRICS_ENABLED`가 `true`이면 Google Telemetry API로 보내 Cloud Monitoring에 쌓는다. [지표 목록](../../../plasurf-docs/infrastructure/operations.md#앱에서-보내는-지표) 지표 이름은 명세에 없어 이 저장소에서 정했다.
 
-`metrics` 작업이 5분마다 보내는 값이다. 밀린 것이 없으면 0을 보내므로, 값이 끊기면 집계가 멈춘 것이다. 보내지 못하면 종료 코드는 1이다.
+`metrics` 작업이 15분마다 보내는 값이다. 밀린 것이 없으면 0을 보내므로, 값이 끊기면 집계가 멈춘 것이다. 보내지 못하면 종료 코드는 1이다.
 
 | 지표 | 라벨 | 값 |
 |---|---|---|

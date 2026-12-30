@@ -32,7 +32,9 @@ enable_worker_metrics_job        = false
 enable_worker_purge_job          = false
 enable_worker_sgis_job           = false
 enable_worker_sgis_schedule      = false
-enable_evidence_bucket           = false
+# 상권정보 첫 적재분을 처리하는 동안에만 5
+worker_sgis_interval_minutes = 15
+enable_evidence_bucket       = false
 
 # web_image             = "asia-northeast3-docker.pkg.dev/PROJECT_ID/plasurf-images/web:TAG"
 # admin_web_image       = "asia-northeast3-docker.pkg.dev/PROJECT_ID/plasurf-images/admin-web:TAG"

@@ -305,7 +305,7 @@ variable "audit_bucket_viewers" {
 }
 
 variable "enable_worker_audit_job" {
-  description = "감사 이벤트 전송 Job과 5분 주기 일정 생성 여부. plasurf_worker 역할 생성과 마이그레이션 뒤에 켠다."
+  description = "감사 이벤트 전송 Job과 15분 주기 일정 생성 여부. plasurf_worker 역할 생성과 마이그레이션 뒤에 켠다."
   type        = bool
   default     = false
   validation {
@@ -315,7 +315,7 @@ variable "enable_worker_audit_job" {
 }
 
 variable "enable_worker_media_job" {
-  description = "파일 삭제 Job과 10분 주기 일정 생성 여부. plasurf_worker 역할 생성과 마이그레이션 뒤에 켠다."
+  description = "파일 삭제 Job과 30분 주기 일정 생성 여부. plasurf_worker 역할 생성과 마이그레이션 뒤에 켠다."
   type        = bool
   default     = false
   validation {
@@ -345,7 +345,7 @@ variable "enable_worker_purge_job" {
 }
 
 variable "enable_worker_metrics_job" {
-  description = "작업 적체 집계 Job과 5분 주기 일정 생성 여부. plasurf_worker 역할 생성과 마이그레이션 뒤에 켠다."
+  description = "작업 적체 집계 Job과 15분 주기 일정 생성 여부. plasurf_worker 역할 생성과 마이그레이션 뒤에 켠다."
   type        = bool
   default     = false
   validation {
@@ -365,12 +365,22 @@ variable "enable_worker_sgis_job" {
 }
 
 variable "enable_worker_sgis_schedule" {
-  description = "SGIS 행정구역 조회의 5분 주기 일정 생성 여부. Job을 직접 실행해 1,000건을 시험한 뒤 켠다."
+  description = "SGIS 행정구역 조회 일정 생성 여부. Job을 직접 실행해 1,000건을 시험한 뒤 켠다."
   type        = bool
   default     = false
   validation {
     condition     = !var.enable_worker_sgis_schedule || var.enable_worker_sgis_job
     error_message = "SGIS 조회 일정을 활성화하려면 enable_worker_sgis_job이 필요합니다."
+  }
+}
+
+variable "worker_sgis_interval_minutes" {
+  description = "SGIS 행정구역 조회 일정의 주기(분). 상권정보 첫 적재분을 처리하는 동안에만 5로 바꾼다."
+  type        = number
+  default     = 15
+  validation {
+    condition     = contains([5, 15], var.worker_sgis_interval_minutes)
+    error_message = "worker_sgis_interval_minutes는 5 또는 15여야 합니다."
   }
 }
 
