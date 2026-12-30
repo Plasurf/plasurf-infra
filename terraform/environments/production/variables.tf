@@ -334,12 +334,22 @@ variable "enable_worker_expire_job" {
   }
 }
 
+variable "enable_worker_purge_job" {
+  description = "계정 파기 Job과 매시간 일정 생성 여부. plasurf_worker 역할 생성과 마이그레이션 뒤에 켠다."
+  type        = bool
+  default     = false
+  validation {
+    condition     = !var.enable_worker_purge_job || var.enable_worker_media_job
+    error_message = "계정 파기 Job은 파일이 모두 지워져야 끝나므로 enable_worker_media_job이 필요합니다."
+  }
+}
+
 variable "worker_image" {
   description = "jobs/worker/Dockerfile로 빌드한 이미지 URI. 주기 작업이 함께 쓴다."
   type        = string
   default     = ""
   validation {
-    condition     = !(var.enable_worker_audit_job || var.enable_worker_media_job || var.enable_worker_expire_job) || trimspace(var.worker_image) != ""
+    condition     = !(var.enable_worker_audit_job || var.enable_worker_media_job || var.enable_worker_expire_job || var.enable_worker_purge_job) || trimspace(var.worker_image) != ""
     error_message = "주기 작업을 활성화하려면 worker_image를 지정하세요."
   }
 }

@@ -23,6 +23,11 @@ locals {
         schedule = "0 4 * * *"
         env      = var.enable_evidence_bucket ? { EVIDENCE_BUCKET = google_storage_bucket.evidence[0].name } : {}
       }
+      purge = {
+        enabled  = var.enable_worker_purge_job
+        schedule = "0 * * * *"
+        env      = {}
+      }
     } : task => worker if worker.enabled
   }
 }

@@ -89,7 +89,7 @@ BEGIN
         GRANT INSERT ON media_deletion_jobs TO plasurf_media;
     END IF;
 
-    -- 주기 작업. 감사 이벤트와 파일 삭제 작업은 처리 상태만 바꾸고 내용은 바꿀 수 없다. 계정 파기의 권한은 구현할 때 추가한다.
+    -- 주기 작업. 감사 이벤트와 파일 삭제 작업은 처리 상태만 바꾸고 내용은 바꿀 수 없다.
     IF to_regclass('audit_outbox') IS NOT NULL AND to_regrole('plasurf_worker') IS NOT NULL THEN
         GRANT SELECT, UPDATE (attempt_count, next_attempt_at, lease_until, claim_token, published_at)
             ON audit_outbox TO plasurf_worker;
@@ -111,12 +111,31 @@ BEGIN
         GRANT SELECT, UPDATE (status, error_code, source_storage_key, display_storage_key) ON place_photo_uploads TO plasurf_worker;
 
         -- 기한과 이미지 연결을 확인하는 컬럼만 읽는다.
-        GRANT SELECT (id, withdrawn_at) ON accounts TO plasurf_worker;
-        GRANT SELECT (id, photo_media_id) ON profiles TO plasurf_worker;
+        GRANT SELECT (id, status, purge_after, withdrawn_at) ON accounts TO plasurf_worker;
+        GRANT SELECT (id, account_id, status, username, photo_media_id) ON profiles TO plasurf_worker;
         GRANT SELECT (media_id) ON profile_place_photos, post_photos TO plasurf_worker;
 
         -- 행을 잠그려면 한 컬럼 이상의 UPDATE 권한이 필요하다. id 외의 값은 바꿀 수 없다.
-        GRANT UPDATE (id) ON reports, report_snapshots, profiles TO plasurf_worker;
+        GRANT UPDATE (id) ON reports, report_snapshots TO plasurf_worker;
+
+        -- 계정 파기. 콘텐츠와 인증 정보는 지울 행을 찾는 컬럼만 읽는다. 계정과 프로필은 행을 남기고 식별 정보를 비운다.
+        GRANT DELETE ON
+            posts, post_photos, profile_places, profile_place_photos, password_credentials, oauth_identities
+        TO plasurf_worker;
+        GRANT SELECT (id, author_profile_id) ON posts TO plasurf_worker;
+        GRANT SELECT (post_id) ON post_photos TO plasurf_worker;
+        GRANT SELECT (id, profile_id) ON profile_places TO plasurf_worker;
+        GRANT SELECT (profile_place_id) ON profile_place_photos TO plasurf_worker;
+        GRANT SELECT (account_id) ON password_credentials, oauth_identities TO plasurf_worker;
+        GRANT SELECT, DELETE ON follows, follow_requests, profile_blocks, notifications TO plasurf_worker;
+        GRANT UPDATE (status, email, email_verified_at, withdrawn_at, updated_at) ON accounts TO plasurf_worker;
+        GRANT UPDATE (status, is_default, username, nickname, bio, photo_media_id, visibility, deleted_at, updated_at)
+            ON profiles TO plasurf_worker;
+        GRANT INSERT, UPDATE (reserved_until) ON profile_username_reservations TO plasurf_worker;
+        GRANT INSERT ON audit_outbox TO plasurf_worker;
+        GRANT SELECT, INSERT, UPDATE (status, attempt_count, next_attempt_at, lease_until, claim_token, last_error_code,
+            db_cleanup_completed_at, updated_at, completed_at)
+            ON account_purge_jobs TO plasurf_worker;
     END IF;
 
     IF to_regprocedure('end_deleted_target_restriction(text, uuid)') IS NOT NULL THEN
