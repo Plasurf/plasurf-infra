@@ -22,7 +22,9 @@ resource "google_sql_database_instance" "postgres" {
     }
 
     backup_configuration {
-      enabled                        = true
+      enabled = true
+      # 비워 두면 여러 나라에 걸친 멀티 리전에 저장된다. 회원 정보가 들어 있어 DB와 같은 리전에 둔다.
+      location                       = var.region
       point_in_time_recovery_enabled = true
       transaction_log_retention_days = 7
     }

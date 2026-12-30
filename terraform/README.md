@@ -70,7 +70,7 @@ flowchart LR
 | 최초 OWNER 발급 | 첫 관리자를 초대하는 수동 실행 Job과 운영자의 실행 권한. 관리자 메일 발송 활성화 필요 | 비활성화 |
 | 관리자 웹 | Cloud Run 서비스와 전용 서비스 계정 | 비활성화 |
 | 관리자 도메인 | 로드밸런서의 `/api` 경로와 관리자 웹 연결, 인증서, 익명 호출 허용. 관리자 웹·API와 회원 웹 로드밸런서 활성화 필요 | 비활성화 |
-| 데이터베이스 | Private Services Access와 Cloud SQL for PostgreSQL 18. 사설 IP, 자동 백업 및 시점 복구 | 비활성화 |
+| 데이터베이스 | Private Services Access와 Cloud SQL for PostgreSQL 18. 사설 IP, 서울 리전에 저장하는 자동 백업 및 시점 복구 | 비활성화 |
 | 미디어 처리 | 업로드·결과 버킷, Storage 알림, Pub/Sub 인증 푸시, 내부 Cloud Run 서비스. 데이터베이스 활성화 필요 | 비활성화 |
 
 회원 웹 도메인의 DNS는 Terraform 외부에서 설정한다. 관리자 도메인은 실제 API를 사용하는 관리자 웹 이미지를 준비한 뒤 공개한다. 서브넷 자체가 서비스 간 격리를 보장하지 않는다. 그 외 워커와 배포 자동화도 아직 이 구성에 포함되지 않는다.
