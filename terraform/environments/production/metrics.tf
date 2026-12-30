@@ -1,4 +1,4 @@
-# 앱 지표. 회원 API, 이미지 처리기와 주기 작업이 Telemetry API로 보내 Cloud Monitoring에 쌓는다. 전송에 실패해도 앱은 정상 동작한다.
+# 앱 지표. 회원 API, 관리자 API, 이미지 처리기와 주기 작업이 Telemetry API로 보내 Cloud Monitoring에 쌓는다. 전송에 실패해도 앱은 정상 동작한다.
 locals {
   metrics_env = {
     PLASURF_METRICS_ENABLED    = "true"
@@ -8,6 +8,7 @@ locals {
 
   metrics_writers = merge(
     var.enable_api ? { api = google_service_account.api[0].member } : {},
+    var.enable_admin_api ? { admin_api = google_service_account.admin_api[0].member } : {},
     var.enable_media_processor ? { media = google_service_account.media_runtime[0].member } : {},
     { for task, account in google_service_account.worker : "worker_${task}" => account.member },
   )

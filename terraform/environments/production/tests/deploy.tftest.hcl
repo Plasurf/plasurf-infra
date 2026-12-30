@@ -198,8 +198,9 @@ run "deploy_accounts" {
   }
   assert {
     condition = { for k, m in google_project_iam_member.metrics_writer : k => [m.project, m.role, m.member] } == {
-      api   = ["test-project", "roles/telemetry.metricsWriter", google_service_account.api[0].member]
-      media = ["test-project", "roles/telemetry.metricsWriter", "serviceAccount:media-processor@test-project.iam.gserviceaccount.com"]
+      admin_api = ["test-project", "roles/telemetry.metricsWriter", "serviceAccount:plasurf-admin-api@test-project.iam.gserviceaccount.com"]
+      api       = ["test-project", "roles/telemetry.metricsWriter", google_service_account.api[0].member]
+      media     = ["test-project", "roles/telemetry.metricsWriter", "serviceAccount:media-processor@test-project.iam.gserviceaccount.com"]
     }
     error_message = "실행 계정별 지표 쓰기 권한"
   }
