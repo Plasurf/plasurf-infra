@@ -553,6 +553,38 @@ run "worker_expire_job" {
   }
 }
 
+run "worker_purge_job" {
+  command = plan
+  variables {
+    enable_database         = true
+    enable_media_processor  = true
+    media_processor_image   = "media:1"
+    uploads_bucket_name     = "uploads-x"
+    media_bucket_name       = "media-x"
+    enable_worker_media_job = true
+    enable_worker_purge_job = true
+    worker_image            = "worker:1"
+  }
+  assert {
+    condition     = join(" ", google_cloud_run_v2_job.worker["purge"].template[0].template[0].containers[0].args) == "purge" && google_cloud_scheduler_job.worker["purge"].schedule == "0 * * * *" && google_cloud_scheduler_job.worker["purge"].time_zone == "Asia/Seoul"
+    error_message = "계정 파기 Job과 일정"
+  }
+  assert {
+    condition     = length([for e in google_cloud_run_v2_job.worker["purge"].template[0].template[0].containers[0].env : e if endswith(e.name, "_BUCKET")]) == 0 && contains(keys(google_secret_manager_secret_iam_member.reader), "db-password-worker worker_purge")
+    error_message = "계정 파기 Job은 버킷 없이 DB 비밀번호만 읽음"
+  }
+}
+
+run "reject_worker_purge_without_media" {
+  command = plan
+  variables {
+    enable_database         = true
+    enable_worker_purge_job = true
+    worker_image            = "worker:1"
+  }
+  expect_failures = [var.enable_worker_purge_job]
+}
+
 run "reject_worker_expire_without_db" {
   command = plan
   variables {

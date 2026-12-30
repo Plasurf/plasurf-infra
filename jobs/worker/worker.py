@@ -10,9 +10,10 @@ from google.auth.exceptions import GoogleAuthError
 import audit
 import expire
 import media
+import purge
 from common import ConfigError, connect, log
 
-TASKS = {"audit": audit.run, "expire": expire.run, "media": media.run}
+TASKS = {"audit": audit.run, "expire": expire.run, "media": media.run, "purge": purge.run}
 
 
 def main(argv: list[str]) -> int:
