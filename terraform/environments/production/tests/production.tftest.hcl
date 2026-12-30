@@ -587,6 +587,71 @@ run "reject_worker_metrics_without_db" {
   expect_failures = [var.enable_worker_metrics_job]
 }
 
+run "worker_sgis_job" {
+  command = plan
+  variables {
+    enable_database        = true
+    enable_worker_sgis_job = true
+    worker_image           = "worker:1"
+  }
+  assert {
+    condition     = join(" ", google_cloud_run_v2_job.worker["sgis"].template[0].template[0].containers[0].args) == "sgis" && length(google_cloud_scheduler_job.worker) == 0 && length(google_cloud_run_v2_job_iam_member.scheduler_worker) == 0 && length(google_service_account.scheduler) == 0
+    error_message = "시험 전에 SGIS 일정 생성"
+  }
+  assert {
+    condition     = one([for e in google_cloud_run_v2_job.worker["sgis"].template[0].template[0].containers[0].env : e.value if e.name == "SGIS_DAILY_CAP"]) == "30000"
+    error_message = "SGIS 하루 상한"
+  }
+  assert {
+    condition     = { for e in google_cloud_run_v2_job.worker["sgis"].template[0].template[0].containers[0].env : e.name => e.value_source[0].secret_key_ref[0].secret if length(e.value_source) > 0 } == { DB_PASSWORD = "plasurf-db-password-worker", SGIS_CONSUMER_KEY = "plasurf-admin-sgis-consumer-key", SGIS_CONSUMER_SECRET = "plasurf-admin-sgis-consumer-secret" }
+    error_message = "SGIS Job의 비밀값 연결"
+  }
+  assert {
+    condition     = join(",", keys(google_secret_manager_secret_iam_member.reader)) == "admin-sgis-consumer-key worker_sgis,admin-sgis-consumer-secret worker_sgis,db-password-worker worker_sgis"
+    error_message = "SGIS Job이 다른 비밀값을 읽음"
+  }
+}
+
+run "worker_sgis_schedule" {
+  command = plan
+  variables {
+    enable_database             = true
+    enable_worker_sgis_job      = true
+    enable_worker_sgis_schedule = true
+    enable_worker_metrics_job   = true
+    worker_image                = "worker:1"
+  }
+  assert {
+    condition     = google_cloud_scheduler_job.worker["sgis"].schedule == "*/5 * * * *" && keys(google_cloud_run_v2_job_iam_member.scheduler_worker) == ["metrics", "sgis"]
+    error_message = "SGIS 일정"
+  }
+  assert {
+    condition     = !contains(keys(google_secret_manager_secret_iam_member.reader), "admin-sgis-consumer-key worker_metrics") && length([for e in google_cloud_run_v2_job.worker["metrics"].template[0].template[0].containers[0].env : e if startswith(e.name, "SGIS_")]) == 0
+    error_message = "다른 Job에 SGIS 설정 연결"
+  }
+}
+
+run "reject_worker_sgis_without_db" {
+  command = plan
+  variables {
+    enable_worker_sgis_job = true
+    worker_image           = "worker:1"
+  }
+  expect_failures = [var.enable_worker_sgis_job]
+}
+
+run "reject_worker_sgis_schedule_without_job" {
+  command = plan
+  variables { enable_worker_sgis_schedule = true }
+  expect_failures = [var.enable_worker_sgis_schedule]
+}
+
+run "reject_worker_sgis_cap_at_key_limit" {
+  command = plan
+  variables { worker_sgis_daily_cap = 50000 }
+  expect_failures = [var.worker_sgis_daily_cap]
+}
+
 run "worker_purge_job" {
   command = plan
   variables {

@@ -32,6 +32,8 @@ class Result:
     failed: int = 0
     # 처리하는 사이 다른 실행이 맡아 결과를 남기지 못한 건
     lost: int = 0
+    # 실패했지만 다시 시도하도록 예약한 건. Job을 실패로 만들지 않는다.
+    deferred: int = 0
     # 건수나 시간 상한까지 실행했다. 이어지면 처리가 밀리고 있는 것이다.
     limited: bool = False
 

@@ -1,6 +1,6 @@
 # Plasurf 전체 ERD
 
-기준: [관계형 데이터 모델](../../../plasurf-docs/design/data-model.md)의 2026-12-05 초기 모델에 재설정 요청 집계와 신고 사유 제약을 반영했다. 전체 관계도 아래에 45개 테이블의 컬럼과 제약을 정리한다.
+기준: [관계형 데이터 모델](../../../plasurf-docs/design/data-model.md)의 2026-12-05 초기 모델에 재설정 요청 집계와 신고 사유 제약을 반영했다. 전체 관계도 아래에 47개 테이블의 컬럼과 제약을 정리한다.
 
 > Mermaid의 실선과 점선은 식별 관계를 나타내며 FK 유무를 뜻하지 않는다. 관계 설명에 논리 대상이라고 표시된 연결은 일반 FK가 아니다. 원본 관계도에서 생략한 FK나 복합 제약도 있으므로 이 그림만으로 마이그레이션을 작성하지 않는다.
 
@@ -28,6 +28,7 @@ erDiagram
     places ||--o{ place_label_assignments : "장소"
     place_labels ||--o{ place_label_assignments : "레이블"
     places ||..o{ place_external_ids : "외부 출처"
+    places ||--o| place_region_lookups : "SGIS 배치 조회 상태"
     place_categories |o..o{ place_category_mappings : "외부 업종 매핑"
     profiles ||..o{ profile_places : "내 장소 기록"
     places ||..o{ profile_places : "기록 대상"
@@ -232,6 +233,7 @@ erDiagram
         text legal_dong_code
         double_precision latitude
         double_precision longitude
+        timestamptz admin_location_changed_at
         bigint edit_version
         timestamptz created_at
         timestamptz updated_at
@@ -299,6 +301,26 @@ erDiagram
         text source_category
         uuid category_id
         timestamptz created_at
+    }
+    place_region_lookups {
+        uuid place_id
+        double_precision latitude
+        double_precision longitude
+        timestamptz admin_location_changed_at
+        text status
+        integer attempt_count
+        timestamptz next_attempt_at
+        text last_error_code
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    sgis_daily_usage {
+        date usage_date
+        integer call_count
+        text stop_reason
+        timestamptz stopped_at
+        timestamptz created_at
+        timestamptz updated_at
     }
     profile_places {
         uuid id
@@ -836,6 +858,7 @@ erDiagram
     places ||--o{ place_label_assignments : "장소"
     place_labels ||--o{ place_label_assignments : "레이블"
     places ||..o{ place_external_ids : "외부 출처"
+    places ||--o| place_region_lookups : "SGIS 배치 조회 상태"
     place_categories |o..o{ place_category_mappings : "외부 업종 매핑"
 ```
 
@@ -863,6 +886,7 @@ erDiagram
 | `legal_dong_code` | `text` | 선택 | 별도로 확인한 법정동코드 |
 | `latitude` | `double precision` | 필수 | WGS84 방문 위치의 위도. 범위 -90~90 |
 | `longitude` | `double precision` | 필수 | WGS84 방문 위치의 경도. 범위 -180~180 |
+| `admin_location_changed_at` | `timestamptz` | 선택 | 관리자가 장소를 등록하거나 방문 좌표를 실제로 바꾼 시각 |
 | `edit_version` | `bigint` | 필수 | 양의 장소 편집 버전. 최초값 `1` |
 | `created_at` | `timestamptz` | 필수 | 생성 시각 |
 | `updated_at` | `timestamptz` | 필수 | 수정 시각 |
@@ -1004,6 +1028,36 @@ erDiagram
 | `created_at` | `timestamptz` | 필수 | 매핑 생성 시각 |
 
 - PK는 `(provider, source_category)`다. 적재기는 실제 매핑이 있는 코드에서 사용할 카테고리를 찾아 장소에 부여한다.
+
+### `place_region_lookups`
+
+`worker-sgis`가 시·군·구 코드를 확인하지 못한 장소의 조회 상태를 보관한다. 장소당 한 행이며 배치만 읽고 쓴다.
+
+| 컬럼 | 타입 | 필수 | 설명 |
+|---|---|---|---|
+| `place_id` | `uuid` | 필수 | PK 및 FK → `places.id` |
+| `latitude` | `double precision` | 필수 | 조회에 사용한 위도 |
+| `longitude` | `double precision` | 필수 | 조회에 사용한 경도 |
+| `admin_location_changed_at` | `timestamptz` | 선택 | 조회를 시작할 때의 `places.admin_location_changed_at` |
+| `status` | `text` | 필수 | `RETRY_WAIT`(재시도 대기), `NO_CODE`(코드 미확인), `FAILED`(재시도 소진) |
+| `attempt_count` | `integer` | 필수 | 해당 좌표의 배치 시도 횟수. `RETRY_WAIT` 1~4, `FAILED` 5, `NO_CODE` 1~5 |
+| `next_attempt_at` | `timestamptz` | 조건부 | `RETRY_WAIT`의 다음 시도 시각 |
+| `last_error_code` | `text` | 조건부 | `RETRY_WAIT` 또는 `FAILED`의 마지막 실패 유형 |
+| `created_at` | `timestamptz` | 필수 | 행 생성 시각 |
+| `updated_at` | `timestamptz` | 필수 | 마지막 조회 결과 기록 시각 |
+
+### `sgis_daily_usage`
+
+`worker-sgis`가 한국 날짜별 호출량과 배치 중단 사유를 보관한다. 배치만 읽고 쓴다.
+
+| 컬럼 | 타입 | 필수 | 설명 |
+|---|---|---|---|
+| `usage_date` | `date` | 필수 | PK. 호출을 기록한 한국 날짜 |
+| `call_count` | `integer` | 필수 | 배치가 호출 직전에 기록한 요청 수. 0 이상, 기본값 `0` |
+| `stop_reason` | `text` | 선택 | `DAILY_CAP`, `PROVIDER_LIMIT`, `AUTH_OR_CONFIG` |
+| `stopped_at` | `timestamptz` | 선택 | 중단 시각. 중단 사유와 함께 기록하거나 비움 |
+| `created_at` | `timestamptz` | 필수 | 행 생성 시각 |
+| `updated_at` | `timestamptz` | 필수 | 마지막 갱신 시각 |
 
 ## 3. 장소 기록·게시글·이미지
 

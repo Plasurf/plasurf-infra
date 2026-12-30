@@ -6,5 +6,6 @@
 !media.py
 !metrics.py
 !purge.py
+!sgis.py
 !telemetry.py
 !worker.py

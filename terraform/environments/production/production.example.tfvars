@@ -30,6 +30,8 @@ enable_worker_media_job          = false
 enable_worker_expire_job         = false
 enable_worker_metrics_job        = false
 enable_worker_purge_job          = false
+enable_worker_sgis_job           = false
+enable_worker_sgis_schedule      = false
 enable_evidence_bucket           = false
 
 # web_image             = "asia-northeast3-docker.pkg.dev/PROJECT_ID/plasurf-images/web:TAG"

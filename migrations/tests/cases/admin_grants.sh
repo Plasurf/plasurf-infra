@@ -5,7 +5,7 @@ sql -c "CREATE ROLE plasurf_admin LOGIN"
 migrate
 
 A="SET ROLE plasurf_admin;"
-equals "관리자 권한 없는 테이블" "account_consents,account_purge_jobs,consent_document_versions,email_verifications,flyway_schema_history,follow_requests,follows,member_oauth_requests,member_refresh_tokens,member_sessions,notifications,oauth_identities,password_credentials,post_creation_keys,profile_blocks,profile_username_reservations,signup_sessions" <<<"SELECT string_agg(relname,',' ORDER BY relname) FROM pg_class WHERE relnamespace='public'::regnamespace AND relkind='r' AND NOT has_table_privilege('plasurf_admin',oid,'SELECT,INSERT,UPDATE,DELETE')"
+equals "관리자 권한 없는 테이블" "account_consents,account_purge_jobs,consent_document_versions,email_verifications,flyway_schema_history,follow_requests,follows,member_oauth_requests,member_refresh_tokens,member_sessions,notifications,oauth_identities,password_credentials,place_region_lookups,post_creation_keys,profile_blocks,profile_username_reservations,sgis_daily_usage,signup_sessions" <<<"SELECT string_agg(relname,',' ORDER BY relname) FROM pg_class WHERE relnamespace='public'::regnamespace AND relkind='r' AND NOT has_table_privilege('plasurf_admin',oid,'SELECT,INSERT,UPDATE,DELETE')"
 for statement in \
   "UPDATE reports SET reason_code='SPAM'" \
   "DELETE FROM reports" \

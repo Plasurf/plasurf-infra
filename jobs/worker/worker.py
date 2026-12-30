@@ -12,10 +12,11 @@ import expire
 import media
 import metrics
 import purge
+import sgis
 import telemetry
 from common import ConfigError, Result, connect, log
 
-TASKS = {"audit": audit.run, "expire": expire.run, "media": media.run, "metrics": metrics.run, "purge": purge.run}
+TASKS = {"audit": audit.run, "expire": expire.run, "media": media.run, "metrics": metrics.run, "purge": purge.run, "sgis": sgis.run}
 
 
 def report(task: str, result: Result, seconds: float) -> None:
@@ -25,7 +26,7 @@ def report(task: str, result: Result, seconds: float) -> None:
         task,
         [
             telemetry.Gauge("plasurf.worker.run.succeeded", result.succeeded, labels=labels),
-            telemetry.Gauge("plasurf.worker.run.failed", result.failed, labels=labels),
+            telemetry.Gauge("plasurf.worker.run.failed", result.failed + result.deferred, labels=labels),
             telemetry.Gauge("plasurf.worker.run.duration", seconds, "s", labels),
             telemetry.Gauge("plasurf.worker.run.limit_reached", int(result.limited), labels=labels),
         ],
@@ -59,6 +60,7 @@ def main(argv: list[str]) -> int:
         succeeded=result.succeeded,
         failed=result.failed,
         lost=result.lost,
+        deferred=result.deferred,
         limitReached=result.limited,
         seconds=seconds,
     )

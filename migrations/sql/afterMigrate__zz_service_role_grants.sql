@@ -138,6 +138,15 @@ BEGIN
             ON account_purge_jobs TO plasurf_worker;
     END IF;
 
+    -- SGIS 조회. 장소는 행정구역만 바꿀 수 있다. 조회 상태와 호출 집계는 worker만 다룬다.
+    IF to_regclass('place_region_lookups') IS NOT NULL AND to_regrole('plasurf_worker') IS NOT NULL THEN
+        GRANT SELECT (id, latitude, longitude, sigungu_code, admin_location_changed_at, created_at),
+            UPDATE (sido, sigungu, sigungu_code, eupmyeondong)
+            ON places TO plasurf_worker;
+        GRANT SELECT, INSERT, UPDATE, DELETE ON place_region_lookups TO plasurf_worker;
+        GRANT SELECT, INSERT, UPDATE ON sgis_daily_usage TO plasurf_worker;
+    END IF;
+
     IF to_regprocedure('end_deleted_target_restriction(text, uuid)') IS NOT NULL THEN
         IF to_regrole('plasurf_member') IS NOT NULL THEN
             GRANT EXECUTE ON FUNCTION end_deleted_target_restriction(text, uuid) TO plasurf_member;

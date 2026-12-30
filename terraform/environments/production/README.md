@@ -156,7 +156,7 @@ Terraform이 만든 값은 두 단계로 바꾼다. 새 값을 만드는 것만�
 
 ## SGIS 연결
 
-관리자 API가 장소의 행정구역을 조회할 때 쓰는 인증 정보다.
+관리자 API와 [행정구역 조회 Job](#sgis-행정구역-조회)이 함께 쓰는 인증 정보다.
 
 1. SGIS 개발자 사이트에서 운영용 서비스를 등록하고 서비스 ID와 보안 키를 받는다.
 2. 두 값을 차례로 입력해 등록한다. 입력한 값은 화면에 표시되지 않는다. `PROJECT_ID`는 환경에 맞게 바꾼다.
@@ -274,6 +274,18 @@ Terraform이 만든 값은 두 단계로 바꾼다. 새 값을 만드는 것만�
 2. 5분 뒤 Job이 성공했는지, 측정항목 탐색기에서 `plasurf.audit_outbox.unpublished`가 보이는지 확인한다. 권한을 준 직후에는 `HTTP_403`으로 실패할 수 있다.
 3. 다른 주기 작업은 켜면 실행 결과(`plasurf.worker.run.*`)를 스스로 보낸다. 별도 설정은 없다.
 
+## SGIS 행정구역 조회
+
+`plasurf-worker-sgis` Job이 시·군·구 코드가 빈 장소를 SGIS에서 조회해 행정구역을 채운다. 결과별 처리는 [worker 안내](../../../jobs/worker/README.md#sgis-행정구역-조회)에 있다. Job과 일정을 따로 켠다.
+
+1. V22까지 마이그레이션을 실행한다. 이미 켠 worker가 있어도 migrate Job이 권한을 추가한다.
+2. [SGIS 연결](#sgis-연결)의 1~2번대로 운영용 키를 등록한다. 관리자 API와 같은 키를 쓴다.
+3. `worker_image`를 지정하고 `enable_worker_sgis_job = true`로 적용한다. 일정은 만들지 않는다.
+4. `gcloud run jobs execute plasurf-worker-sgis --region=asia-northeast3 --project=PROJECT_ID --wait`를 반복해 1,000건을 시험한다. 한 번에 최대 100건이다. 로그의 `counts`와 `place_region_lookups`로 성공률과 오류 종류를 확인한다.
+5. 문제가 없으면 `enable_worker_sgis_schedule = true`로 적용한다. 5분마다 실행한다.
+
+하루 상한은 `worker_sgis_daily_cap`(기본 30,000회)이다. 키의 하루 한도 50,000회를 관리자 API와 나눠 쓰므로 그보다 작게 둔다. Job이 실패하면 `sgis_daily_usage`의 `stop_reason`을 확인한다. `AUTH_OR_CONFIG`이면 키를 확인해 고치고, 다음 실행이 성공하면 사유가 저절로 비워진다.
+
 ## 신고 증빙 사진
 
 사진이 있는 게시글·리뷰·프로필을 신고하면 회원 API가 사진의 사본을 `evidence` 버킷에 만든다. 버킷이 없으면 이 신고만 `503`이다.
@@ -294,11 +306,11 @@ Terraform이 만든 값은 두 단계로 바꾼다. 새 값을 만드는 것만�
 - 공개 서비스에는 `allUsers` 권한을 주지 않는다. 조직 정책(`iam.allowedPolicyMemberDomains`)이 조직 밖 주체에 권한을 주는 것을 막기 때문이다. 대신 로드밸런서에 도메인을 연결할 때 서비스의 호출 권한 검사를 끈다(`invoker_iam_disabled`). ingress 제한은 그대로여서 로드밸런서와 내부 요청만 들어온다. 실제 GCP에서는 아직 확인하지 않았다.
 - **관리자 도메인은 아직 공개하지 않는다.** 관리자 웹은 `VITE_API_MODE=http`로 빌드하면 실제 API를 사용하지만, 기본값은 mock이고 이미지를 만드는 Dockerfile이 아직 없다. `enable_admin_load_balancer`를 켜면 `admin.plasurf.com/api/*`는 관리자 API로, 나머지는 관리자 웹으로 보낸다. 관리자 웹의 `/invitation`과 `/password-reset/confirm` 응답에는 웹 이미지에서 `Referrer-Policy: no-referrer`를 적용해야 한다.
 - 회원 API와 관리자 API는 비밀번호 재설정 메일을 응답 뒤에 보내므로 CPU를 항상 할당한다. 인스턴스가 떠 있는 동안 요청이 없어도 비용이 나온다. 최소 인스턴스는 0대지만 가동 확인이나 봇이 계속 호출하면 꺼지지 않으므로, 도메인을 공개한 뒤 인스턴스 수를 확인한다.
-- Cloud SQL은 기본 비활성화다. DB 역할은 위 순서의 SQL로 직접 만든다. 최대 연결 50개 중 회원 API가 인스턴스당 6개로 최대 18개, 관리자 API가 인스턴스당 4개로 최대 8개를 사용한다. SQL 마이그레이션은 로컬 PostgreSQL 18.7에서 V21까지 적용을 확인했으며 Cloud SQL에서는 검증 전이다.
+- Cloud SQL은 기본 비활성화다. DB 역할은 위 순서의 SQL로 직접 만든다. 최대 연결 50개 중 회원 API가 인스턴스당 6개로 최대 18개, 관리자 API가 인스턴스당 4개로 최대 8개를 사용한다. SQL 마이그레이션은 로컬 PostgreSQL 18.7에서 V22까지 적용을 확인했으며 Cloud SQL에서는 검증 전이다.
 - 이미지 처리기(media-processor)는 기본 비활성화다. 내부 ingress와 인증 필수이며, 1 vCPU·2GiB 인스턴스가 한 번에 한 건을 처리하고 요청은 75초로 제한한다. 업로드 버킷의 CORS는 `PUT`과 `Content-Type`·`x-goog-content-length-range` 헤더만 허용하므로 API가 발급하는 업로드 메서드·헤더와 맞춰야 한다. 실패한 알림은 10~60초 간격으로 다시 보낸다. 명세에 값이 없어 전체 처리 시한 5분에 맞춘 제안값이다. 운영에서 변환을 확인한 뒤 `media` 버킷 권한을 생성과 조회로 줄인다. 데드레터와 알림은 아직 없다.
 - 회원 API는 아직 메일을 보낼 수 없어 이메일 가입 인증을 완료할 수 없다. 앱에 Resend 발송기가 추가되면 키와 발송 설정을 연결한다. 관리자 API의 메일 발송은 `enable_admin_email`로 켠다. 꺼져 있으면 초대·비밀번호 재설정 메일은 늘 실패로 기록된다.
 - 회원 API와 이미지 처리기는 켜면 앱 지표를 60초마다 보낸다. 서비스를 켠 뒤 Cloud Monitoring의 측정항목 탐색기에서 `plasurf.mail.sends`와 `hikaricp.connections.active`가 보이는지 확인한다. 앱 로그에 `지표를 보내지 못했다`가 이어지면 `reason`을 확인한다. 권한을 준 직후의 `HTTP_403`은 반영을 기다리면 사라질 수 있다. 관리자 API의 지표와 알림 규칙, 업타임 체크는 아직 없다.
-- 주기 작업은 감사 이벤트 전송, 파일 삭제, 만료 정리, 계정 파기와 작업 적체 집계가 있다. SGIS 행정구역 조회와 회원 API의 Resend 연결은 아직 구현하지 않았다.
+- 주기 작업은 감사 이벤트 전송, 파일 삭제, 만료 정리, 계정 파기, 작업 적체 집계와 SGIS 행정구역 조회가 있다. SGIS는 가짜 서버로만 확인했다. 회원 API의 Resend 연결은 아직 구현하지 않았다.
 - 서브넷은 자동 격리 경계가 아니다. API와 워커를 추가할 때 서비스 계정·DB 계정·네트워크 송신 정책을 함께 설정한다.
 
 ## 가비아에서 Cloud DNS로 이전

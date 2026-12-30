@@ -354,12 +354,42 @@ variable "enable_worker_metrics_job" {
   }
 }
 
+variable "enable_worker_sgis_job" {
+  description = "SGIS 행정구역 조회 Job 생성 여부. V22 마이그레이션과 admin-sgis-consumer-* 두 항목을 등록한 뒤 켠다. 일정은 만들지 않는다."
+  type        = bool
+  default     = false
+  validation {
+    condition     = !var.enable_worker_sgis_job || var.enable_database
+    error_message = "SGIS 행정구역 조회 Job을 활성화하려면 enable_database가 필요합니다."
+  }
+}
+
+variable "enable_worker_sgis_schedule" {
+  description = "SGIS 행정구역 조회의 5분 주기 일정 생성 여부. Job을 직접 실행해 1,000건을 시험한 뒤 켠다."
+  type        = bool
+  default     = false
+  validation {
+    condition     = !var.enable_worker_sgis_schedule || var.enable_worker_sgis_job
+    error_message = "SGIS 조회 일정을 활성화하려면 enable_worker_sgis_job이 필요합니다."
+  }
+}
+
+variable "worker_sgis_daily_cap" {
+  description = "SGIS 배치의 하루 호출 상한. 토큰 발급을 포함한다. 관리자 API와 같은 키를 쓰므로 키의 하루 한도(약관상 50,000회)보다 작게 둔다."
+  type        = number
+  default     = 30000
+  validation {
+    condition     = var.worker_sgis_daily_cap >= 1 && var.worker_sgis_daily_cap < 50000 && floor(var.worker_sgis_daily_cap) == var.worker_sgis_daily_cap
+    error_message = "worker_sgis_daily_cap은 1 이상 50,000 미만의 정수여야 합니다."
+  }
+}
+
 variable "worker_image" {
   description = "jobs/worker/Dockerfile로 빌드한 이미지 URI. 주기 작업이 함께 쓴다."
   type        = string
   default     = ""
   validation {
-    condition     = !(var.enable_worker_audit_job || var.enable_worker_media_job || var.enable_worker_expire_job || var.enable_worker_metrics_job || var.enable_worker_purge_job) || trimspace(var.worker_image) != ""
+    condition     = !(var.enable_worker_audit_job || var.enable_worker_media_job || var.enable_worker_expire_job || var.enable_worker_metrics_job || var.enable_worker_purge_job || var.enable_worker_sgis_job) || trimspace(var.worker_image) != ""
     error_message = "주기 작업을 활성화하려면 worker_image를 지정하세요."
   }
 }
