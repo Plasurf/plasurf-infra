@@ -10,10 +10,28 @@ from google.auth.exceptions import GoogleAuthError
 import audit
 import expire
 import media
+import metrics
 import purge
-from common import ConfigError, connect, log
+import telemetry
+from common import ConfigError, Result, connect, log
 
-TASKS = {"audit": audit.run, "expire": expire.run, "media": media.run, "purge": purge.run}
+TASKS = {"audit": audit.run, "expire": expire.run, "media": media.run, "metrics": metrics.run, "purge": purge.run}
+
+
+def report(task: str, result: Result, seconds: float) -> None:
+    """실행 결과를 지표로 보낸다. 보내지 못해도 이미 끝난 작업을 실패로 만들지 않는다."""
+    labels = {"task": task}
+    problem = telemetry.send(
+        task,
+        [
+            telemetry.Gauge("plasurf.worker.run.succeeded", result.succeeded, labels=labels),
+            telemetry.Gauge("plasurf.worker.run.failed", result.failed, labels=labels),
+            telemetry.Gauge("plasurf.worker.run.duration", seconds, "s", labels),
+            telemetry.Gauge("plasurf.worker.run.limit_reached", int(result.limited), labels=labels),
+        ],
+    )
+    if problem:
+        log("WARNING", "지표를 보내지 못했다", task=task, reason=problem)
 
 
 def main(argv: list[str]) -> int:
@@ -33,6 +51,7 @@ def main(argv: list[str]) -> int:
         log("ERROR", f"DB 작업에 실패했다: {e.diag.message_primary or e}", task=task, error=type(e).__name__)
         return 1
 
+    seconds = round(time.monotonic() - started, 1)
     log(
         "ERROR" if result.failed else "INFO",
         "작업을 마쳤다",
@@ -40,8 +59,12 @@ def main(argv: list[str]) -> int:
         succeeded=result.succeeded,
         failed=result.failed,
         lost=result.lost,
-        seconds=round(time.monotonic() - started, 1),
+        limitReached=result.limited,
+        seconds=seconds,
     )
+    # 집계 작업은 스스로 지표를 보내며, 실패하면 Job 실패로 드러난다.
+    if telemetry.enabled() and task != "metrics":
+        report(task, result, seconds)
     return 1 if result.failed else 0
 
 

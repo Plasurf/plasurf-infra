@@ -23,6 +23,11 @@ locals {
         schedule = "0 4 * * *"
         env      = var.enable_evidence_bucket ? { EVIDENCE_BUCKET = google_storage_bucket.evidence[0].name } : {}
       }
+      metrics = {
+        enabled  = var.enable_worker_metrics_job
+        schedule = "*/5 * * * *"
+        env      = {}
+      }
       purge = {
         enabled  = var.enable_worker_purge_job
         schedule = "0 * * * *"
@@ -109,7 +114,7 @@ resource "google_cloud_run_v2_job" "worker" {
         }
 
         dynamic "env" {
-          for_each = each.value.env
+          for_each = merge(local.metrics_env, each.value.env)
           content {
             name  = env.key
             value = env.value
@@ -144,7 +149,7 @@ resource "google_cloud_run_v2_job" "worker" {
     }
   }
 
-  depends_on = [google_secret_manager_secret_iam_member.reader, google_storage_bucket_iam_member.worker_create_audit, google_storage_bucket_iam_member.worker_delete_media, google_storage_bucket_iam_member.worker_list_evidence]
+  depends_on = [google_secret_manager_secret_iam_member.reader, google_storage_bucket_iam_member.worker_create_audit, google_storage_bucket_iam_member.worker_delete_media, google_storage_bucket_iam_member.worker_list_evidence, google_project_iam_member.metrics_writer]
 }
 
 # 일정에 따라 Job을 시작하는 계정. 인자와 환경 변수는 바꿀 수 없다.

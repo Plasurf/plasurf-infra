@@ -28,6 +28,7 @@ enable_audit_bucket              = false
 enable_worker_audit_job          = false
 enable_worker_media_job          = false
 enable_worker_expire_job         = false
+enable_worker_metrics_job        = false
 enable_worker_purge_job          = false
 enable_evidence_bucket           = false
 

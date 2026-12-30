@@ -120,6 +120,8 @@ def remove(connection: psycopg.Connection, buckets: dict[str, storage.Bucket], r
                 result.succeeded += 1
             else:
                 result.lost += 1
+    else:
+        result.limited = True
     return result
 
 

@@ -228,6 +228,7 @@ def purge(connection: psycopg.Connection, run_seconds: float = RUN_SECONDS) -> R
     deadline = time.monotonic() + run_seconds
     for _ in range(RUN_LIMIT):
         if time.monotonic() >= deadline:
+            result.limited = True
             break
         row = connection.execute(CLAIM, (uuid.uuid4(), LEASE)).fetchone()
         if row is None:
@@ -253,6 +254,8 @@ def purge(connection: psycopg.Connection, run_seconds: float = RUN_SECONDS) -> R
                 connection.execute(RETRY, (FILE_CHECK_DELAY, None, job.id, job.claim_token))
             else:
                 result.succeeded += 1
+    else:
+        result.limited = True
     return result
 
 

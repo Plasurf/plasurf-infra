@@ -8,14 +8,17 @@
 | `media` | `media_deletion_jobs`에 등록된 파일을 버킷에서 삭제 | 구현 |
 | `expire` | 보관 기한이 지난 데이터를 지우고 쓰지 않는 파일의 삭제 작업을 등록 | 구현 |
 | `purge` | 복구 기한이 지난 계정을 파기 | 구현 |
-| | 적체 집계, SGIS 행정구역 조회 | 미구현 |
+| `metrics` | 밀린 작업과 오래 처리되지 않은 이미지를 세어 지표로 전송 | 구현 |
+| | SGIS 행정구역 조회 | 미구현 |
 
 - `worker.py`: 진입점, 종료 코드와 실행 결과 로그
 - `common.py`: 환경 변수, JSON 로그, DB 접속, 점유 시간과 재시도 간격
 - `audit.py`: 감사 이벤트 전송
 - `expire.py`: 만료 데이터 정리
 - `media.py`: 파일 삭제
+- `metrics.py`: 작업 적체 집계
 - `purge.py`: 계정 파기
+- `telemetry.py`: 지표 전송
 
 모두 처리하면 종료 코드 0, 하나라도 실패하거나 시작하지 못하면 1, 인자가 잘못되면 2다. 로그에는 건수와 이벤트·작업 ID, 오류 종류만 남기고 이벤트 내용과 파일 키는 남기지 않는다.
 
@@ -84,12 +87,40 @@
 - `bucket_code`가 비어 있는 삭제 작업이 남은 계정은 파기가 끝나지 않는다. `media` 작업의 `held` 경고를 확인한다.
 - 파일을 지운 뒤에도 `media` 행은 남긴다. 명세에 지우는 시점이 없다.
 
+## 지표
+
+`PLASURF_METRICS_ENABLED`가 `true`이면 Google Telemetry API로 보내 Cloud Monitoring에 쌓는다. [지표 목록](../../../plasurf-docs/infrastructure/operations.md#앱에서-보내는-지표) 지표 이름은 명세에 없어 이 저장소에서 정했다.
+
+`metrics` 작업이 5분마다 보내는 값이다. 밀린 것이 없으면 0을 보내므로, 값이 끊기면 집계가 멈춘 것이다. 보내지 못하면 종료 코드는 1이다.
+
+| 지표 | 라벨 | 값 |
+|---|---|---|
+| `plasurf.audit_outbox.unpublished` | | 보내지 않은 감사 이벤트 수 |
+| `plasurf.audit_outbox.oldest_age` | | 그중 가장 오래된 이벤트가 기다린 시간(초) |
+| `plasurf.media_deletion_jobs.retry_wait` | | 재시도를 기다리는 파일 삭제 작업 수 |
+| `plasurf.account_purge_jobs.retry_wait` | | 재시도를 기다리는 계정 파기 작업 수. 파일 삭제를 확인하려고 기다리는 정상 작업도 포함한다 |
+| `plasurf.media.stuck_pending` | `kind`(`MEMBER`·`PLACE`) | 업로드 주소가 만료되고 5분이 지나도 `PENDING`인 이미지 수 |
+
+`stuck_pending`에는 주소만 받고 올리지 않은 이미지도 들어간다. 업로드를 마쳤는지가 DB에 없기 때문이다. 이런 이미지는 하루 한 번 [만료 데이터 정리](#만료-데이터-정리)가 `FAILED`로 바꿀 때까지 남으므로, 0인지가 아니라 평소보다 급히 늘었는지로 판단한다.
+
+다른 작업은 실행이 끝날 때마다 `task` 라벨로 아래 값을 보낸다. 보내지 못하면 경고 로그만 남기고 종료 코드는 바꾸지 않는다. DB 오류처럼 도중에 중단된 실행은 보내지 않으며 Job 실패로 확인한다.
+
+| 지표 | 값 |
+|---|---|
+| `plasurf.worker.run.succeeded`, `plasurf.worker.run.failed` | 처리 건수와 실패 건수. `expire`의 실패는 대상 수다 |
+| `plasurf.worker.run.duration` | 실행 시간(초) |
+| `plasurf.worker.run.limit_reached` | 건수나 시간 상한까지 실행했으면 1. 이어지면 처리가 밀리고 있는 것이다 |
+
+실행마다 끝나 누적값을 이어 갈 수 없으므로 모두 그 실행의 값(게이지)이다. 기간 합계는 실행별 값을 더해서 구한다.
+
 ## 환경 변수
 
 | 이름 | 값 |
 |---|---|
 | `DB_URL` | `postgresql://HOST:5432/plasurf?sslmode=require` |
 | `DB_USERNAME`, `DB_PASSWORD` | `plasurf_worker` 계정. 비밀번호는 Secret Manager에 둔다 |
+| `PLASURF_METRICS_ENABLED` | `true`이면 지표를 보낸다. `metrics` 작업에는 필수 |
+| `PLASURF_METRICS_PROJECT_ID`, `PLASURF_METRICS_LOCATION` | 지표를 저장할 프로젝트와 리전. 지표를 켜면 필수 |
 | `AUDIT_BUCKET` | `audit` 작업의 버킷 이름 |
 | `UPLOADS_BUCKET`, `MEDIA_BUCKET` | `media` 작업의 원본·표시용 파일 버킷 이름 |
 | `EVIDENCE_BUCKET` | `media`와 `expire` 작업의 신고 증빙 버킷 이름. 비워 두면 증빙 삭제 작업을 처리하지 않고, 연결되지 않은 사본도 찾지 않는다 |

@@ -23,7 +23,7 @@
 - `evidence.tf`: 신고 증빙 사진 버킷과 회원 API의 복사 권한, 관리자 API의 열람 서명 권한
 - `storage_signer.tf`: 회원 API와 관리자 API의 사진 서명 URL 전용 계정과 버킷 권한
 - `media.tf`: 이미지 처리기의 내부 Cloud Run 서비스, 사진 버킷, Storage 알림과 인증된 Pub/Sub 푸시
-- `metrics.tf`: 회원 API와 이미지 처리기의 앱 지표 설정과 쓰기 권한
+- `metrics.tf`: 회원 API, 이미지 처리기와 주기 작업의 앱 지표 설정과 쓰기 권한
 - `variables.tf`, `outputs.tf`: 운영 입력과 주요 결과
 
 ## 실행 전 준비
@@ -266,6 +266,14 @@ Terraform이 만든 값은 두 단계로 바꾼다. 새 값을 만드는 것만�
 3. `enable_worker_purge_job = true`로 적용한다. 일정이 바로 시작된다.
 4. 파기할 계정이 생기면 로그의 `succeeded`와 `파일 삭제를 기다린다`를 확인한다. 같은 `jobId`가 계속 기다리면 남은 `media_deletion_jobs`를 확인한다.
 
+## 작업 적체 집계
+
+`plasurf-worker-metrics` Job이 5분마다 밀린 작업과 오래 처리되지 않은 이미지를 세어 Cloud Monitoring에 보낸다. 데이터는 바꾸지 않는다. 지표의 뜻은 [worker 안내](../../../jobs/worker/README.md#지표)에 있다.
+
+1. 마이그레이션을 실행하고 `worker_image`를 지정한 뒤 `enable_worker_metrics_job = true`로 적용한다. 다른 주기 작업보다 먼저 켜도 된다.
+2. 5분 뒤 Job이 성공했는지, 측정항목 탐색기에서 `plasurf.audit_outbox.unpublished`가 보이는지 확인한다. 권한을 준 직후에는 `HTTP_403`으로 실패할 수 있다.
+3. 다른 주기 작업은 켜면 실행 결과(`plasurf.worker.run.*`)를 스스로 보낸다. 별도 설정은 없다.
+
 ## 신고 증빙 사진
 
 사진이 있는 게시글·리뷰·프로필을 신고하면 회원 API가 사진의 사본을 `evidence` 버킷에 만든다. 버킷이 없으면 이 신고만 `503`이다.
@@ -290,7 +298,7 @@ Terraform이 만든 값은 두 단계로 바꾼다. 새 값을 만드는 것만�
 - 이미지 처리기(media-processor)는 기본 비활성화다. 내부 ingress와 인증 필수이며, 1 vCPU·2GiB 인스턴스가 한 번에 한 건을 처리하고 요청은 75초로 제한한다. 업로드 버킷의 CORS는 `PUT`과 `Content-Type`·`x-goog-content-length-range` 헤더만 허용하므로 API가 발급하는 업로드 메서드·헤더와 맞춰야 한다. 실패한 알림은 10~60초 간격으로 다시 보낸다. 명세에 값이 없어 전체 처리 시한 5분에 맞춘 제안값이다. 운영에서 변환을 확인한 뒤 `media` 버킷 권한을 생성과 조회로 줄인다. 데드레터와 알림은 아직 없다.
 - 회원 API는 아직 메일을 보낼 수 없어 이메일 가입 인증을 완료할 수 없다. 앱에 Resend 발송기가 추가되면 키와 발송 설정을 연결한다. 관리자 API의 메일 발송은 `enable_admin_email`로 켠다. 꺼져 있으면 초대·비밀번호 재설정 메일은 늘 실패로 기록된다.
 - 회원 API와 이미지 처리기는 켜면 앱 지표를 60초마다 보낸다. 서비스를 켠 뒤 Cloud Monitoring의 측정항목 탐색기에서 `plasurf.mail.sends`와 `hikaricp.connections.active`가 보이는지 확인한다. 앱 로그에 `지표를 보내지 못했다`가 이어지면 `reason`을 확인한다. 권한을 준 직후의 `HTTP_403`은 반영을 기다리면 사라질 수 있다. 관리자 API의 지표와 알림 규칙, 업타임 체크는 아직 없다.
-- 주기 작업은 감사 이벤트 전송, 파일 삭제, 만료 정리와 계정 파기만 있다. 적체 집계, SGIS 행정구역 조회와 worker의 앱 지표, 회원 API의 Resend 연결은 아직 구현하지 않았다.
+- 주기 작업은 감사 이벤트 전송, 파일 삭제, 만료 정리, 계정 파기와 작업 적체 집계가 있다. SGIS 행정구역 조회와 회원 API의 Resend 연결은 아직 구현하지 않았다.
 - 서브넷은 자동 격리 경계가 아니다. API와 워커를 추가할 때 서비스 계정·DB 계정·네트워크 송신 정책을 함께 설정한다.
 
 ## 가비아에서 Cloud DNS로 이전

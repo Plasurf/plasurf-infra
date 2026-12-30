@@ -553,6 +553,40 @@ run "worker_expire_job" {
   }
 }
 
+run "worker_metrics_job" {
+  command = plan
+  variables {
+    enable_database           = true
+    enable_worker_metrics_job = true
+    worker_image              = "worker:1"
+  }
+  assert {
+    condition     = join(" ", google_cloud_run_v2_job.worker["metrics"].template[0].template[0].containers[0].args) == "metrics" && google_cloud_scheduler_job.worker["metrics"].schedule == "*/5 * * * *"
+    error_message = "적체 집계 Job과 일정"
+  }
+  assert {
+    condition     = { for e in google_cloud_run_v2_job.worker["metrics"].template[0].template[0].containers[0].env : e.name => e.value if startswith(e.name, "PLASURF_") } == { PLASURF_METRICS_ENABLED = "true", PLASURF_METRICS_PROJECT_ID = "test-project", PLASURF_METRICS_LOCATION = "asia-northeast3" }
+    error_message = "지표 전송 설정"
+  }
+  assert {
+    condition     = keys(google_project_iam_member.metrics_writer) == ["worker_metrics"] && google_project_iam_member.metrics_writer["worker_metrics"].role == "roles/telemetry.metricsWriter"
+    error_message = "지표 쓰기 권한"
+  }
+  assert {
+    condition     = join(",", keys(google_secret_manager_secret_iam_member.reader)) == "db-password-worker worker_metrics"
+    error_message = "다른 비밀값을 읽음"
+  }
+}
+
+run "reject_worker_metrics_without_db" {
+  command = plan
+  variables {
+    enable_worker_metrics_job = true
+    worker_image              = "worker:1"
+  }
+  expect_failures = [var.enable_worker_metrics_job]
+}
+
 run "worker_purge_job" {
   command = plan
   variables {
@@ -570,8 +604,8 @@ run "worker_purge_job" {
     error_message = "계정 파기 Job과 일정"
   }
   assert {
-    condition     = length([for e in google_cloud_run_v2_job.worker["purge"].template[0].template[0].containers[0].env : e if endswith(e.name, "_BUCKET")]) == 0 && contains(keys(google_secret_manager_secret_iam_member.reader), "db-password-worker worker_purge")
-    error_message = "계정 파기 Job은 버킷 없이 DB 비밀번호만 읽음"
+    condition     = length([for e in google_cloud_run_v2_job.worker["purge"].template[0].template[0].containers[0].env : e if endswith(e.name, "_BUCKET")]) == 0 && contains(keys(google_secret_manager_secret_iam_member.reader), "db-password-worker worker_purge") && keys(google_project_iam_member.metrics_writer) == ["media", "worker_media", "worker_purge"]
+    error_message = "계정 파기 Job은 버킷 없이 DB 비밀번호와 지표 쓰기 권한만 가짐"
   }
 }
 
@@ -1038,7 +1072,7 @@ run "full" {
     worker_image               = "worker:1"
   }
   assert {
-    condition     = jsonencode({ for e in google_cloud_run_v2_job.worker["audit"].template[0].template[0].containers[0].env : e.name => length(e.value_source) > 0 ? "${e.value_source[0].secret_key_ref[0].secret}:${e.value_source[0].secret_key_ref[0].version}" : e.value }) == jsonencode({ AUDIT_BUCKET = "audit-x", DB_PASSWORD = "plasurf-db-password-worker:1", DB_URL = "postgresql://10.0.0.3:5432/plasurf?sslmode=require", DB_USERNAME = "plasurf_worker" })
+    condition     = jsonencode({ for e in google_cloud_run_v2_job.worker["audit"].template[0].template[0].containers[0].env : e.name => length(e.value_source) > 0 ? "${e.value_source[0].secret_key_ref[0].secret}:${e.value_source[0].secret_key_ref[0].version}" : e.value }) == jsonencode({ AUDIT_BUCKET = "audit-x", DB_PASSWORD = "plasurf-db-password-worker:1", DB_URL = "postgresql://10.0.0.3:5432/plasurf?sslmode=require", DB_USERNAME = "plasurf_worker", PLASURF_METRICS_ENABLED = "true", PLASURF_METRICS_LOCATION = "asia-northeast3", PLASURF_METRICS_PROJECT_ID = "test-project" })
     error_message = "감사 전송 Job 환경 변수"
   }
   assert {
