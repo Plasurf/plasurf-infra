@@ -198,6 +198,8 @@ class PurgeTest(unittest.TestCase):
         kept_verifications = {self.verification("PASSWORD_RESET", other, friend_session), self.verification("PROFILE_DELETE", friend), self.verification("SIGNUP", uuid.uuid4())}
         self.add("consent_document_versions", consent_code="terms", version="1", title="t", content_key="k", content_hash=HASH, published_at="now", effective_at="now")
         self.add("account_consents", account_id=mine, consent_code="terms", version="1", accepted_at="now")
+        self.add("consent_document_versions", consent_code="locationInformation", version="1", title="t", content_key="l", content_hash=HASH, published_at="now", effective_at="now")
+        self.add("account_location_consents", id=uuid.uuid4(), account_id=mine, consent_code="locationInformation", version="1", accepted_at="now")
         snapshot = self.add("report_snapshots", id=uuid.uuid4(), target_type="POST", target_id=post, target_version=1, payload=Jsonb({"photos": []}), created_at="now")
         self.add("reports", id=uuid.uuid4(), snapshot_id=snapshot, owner_profile_id_at_report=default, owner_account_id_at_report=mine, reporter_profile_id=friend, reason_code="SPAM", created_at="now", retain_until=self.ago("90 days"))
         restrictions = {self.restrict("POST", post, default), self.restrict("REPRESENTATIVE_REVIEW", review, default)}
@@ -235,7 +237,7 @@ class PurgeTest(unittest.TestCase):
         self.assertEqual({("mine", True), ("second", True)}, set(self.admin.execute("SELECT username, reserved_until BETWEEN now() + interval '29 days 23 hours' AND now() + interval '30 days' FROM profile_username_reservations")))
         self.assertEqual({(friend_restriction,)}, set(self.admin.execute("SELECT id FROM moderation_actions WHERE ended_at IS NULL")))
         self.assertIsNotNone(self.one("SELECT ended_at FROM moderation_actions WHERE id = %s", profile_restriction))
-        self.assertEqual((1, 1, 1), (self.count("account_consents"), self.count("reports"), self.count("report_snapshots")))
+        self.assertEqual((1, 1, 1, 1), (self.count("account_consents"), self.count("account_location_consents"), self.count("reports"), self.count("report_snapshots")))
         self.assertEqual(("COMPLETED", True, None, None), self.job(mine, "status, completed_at IS NOT NULL, claim_token, lease_until"))
         self.assertEqual(
             ("ACCOUNT_PURGED", {"schemaVersion": 1, "source": "worker", "actor": {"type": "SYSTEM", "id": None}, "target": {"type": "ACCOUNT", "id": str(mine)}, "result": "SUCCEEDED", "requestId": None, "details": {"purgeJobId": str(job_id)}}),
