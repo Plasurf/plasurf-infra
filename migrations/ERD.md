@@ -1,6 +1,6 @@
 # Plasurf 전체 ERD
 
-기준: [관계형 데이터 모델](../../../plasurf-docs/design/data-model.md)의 2026-12-05 초기 모델에 재설정 요청 집계와 신고 사유 제약을 반영했다. 전체 관계도 아래에 47개 테이블의 컬럼과 제약을 정리한다.
+기준: [관계형 데이터 모델](../../../plasurf-docs/design/data-model.md)의 2026-12-05 초기 모델에 재설정 요청 집계와 신고 사유 제약을 반영했다. 전체 관계도 아래에 48개 테이블의 컬럼과 제약을 정리한다.
 
 > Mermaid의 실선과 점선은 식별 관계를 나타내며 FK 유무를 뜻하지 않는다. 관계 설명에 논리 대상이라고 표시된 연결은 일반 FK가 아니다. 원본 관계도에서 생략한 FK나 복합 제약도 있으므로 이 그림만으로 마이그레이션을 작성하지 않는다.
 
@@ -13,6 +13,8 @@ erDiagram
     accounts ||..o{ oauth_identities : "소셜 인증"
     accounts ||--o{ account_consents : "가입 동의"
     consent_document_versions ||--o{ account_consents : "동의한 문서 버전"
+    accounts ||--o{ account_location_consents : "현재 위치 이용 동의"
+    consent_document_versions ||--o{ account_location_consents : "동의한 위치정보 약관 버전"
     accounts ||..o{ member_sessions : "로그인 세션"
     member_sessions |o..o{ member_oauth_requests : "연동을 시작한 세션"
     member_sessions ||..o{ member_refresh_tokens : "갱신 토큰"
@@ -120,6 +122,15 @@ erDiagram
         text consent_code
         text version
         timestamptz accepted_at
+    }
+    account_location_consents {
+        uuid id
+        uuid account_id
+        text consent_code
+        text version
+        timestamptz accepted_at
+        timestamptz ended_at
+        text end_reason
     }
     consent_document_versions {
         text consent_code
@@ -551,6 +562,8 @@ erDiagram
     accounts ||..o{ oauth_identities : "소셜 인증"
     accounts ||--o{ account_consents : "가입 동의"
     consent_document_versions ||--o{ account_consents : "동의한 문서 버전"
+    accounts ||--o{ account_location_consents : "현재 위치 이용 동의"
+    consent_document_versions ||--o{ account_location_consents : "동의한 위치정보 약관 버전"
     accounts ||..o{ member_sessions : "로그인 세션"
     member_sessions |o..o{ member_oauth_requests : "연동을 시작한 세션"
     member_sessions ||..o{ member_refresh_tokens : "갱신 토큰"
@@ -670,7 +683,24 @@ erDiagram
 | `accepted_at` | `timestamptz` | 필수 | 동의 시각 |
 
 - PK는 `(account_id, consent_code, version)`이다. `(consent_code, version)`은 `consent_document_versions`의 복합 PK를 FK로 참조한다.
-- 가입 확정에 사용한 실제 동의 버전을 기록한다. [동의 이력과 원문 보관](../../../plasurf-docs/design/data-lifecycle.md#동의-이력과-문서-원문)
+- 신규 가입에는 `termsOfService`와 `privacy`에 동의한 실제 버전을 기록한다. 가입 과정에서 기록한 기존 `locationInformation` 동의는 보존하며 현재 위치 기능의 유효 동의로 쓰지 않는다. [동의 이력과 원문 보관](../../../plasurf-docs/design/data-lifecycle.md#동의-이력과-문서-원문)
+
+### `account_location_consents`
+
+현재 위치 기능의 동의와 철회를 계정 단위로 기록한다.
+
+| 컬럼 | 타입 | 필수 | 설명 |
+|---|---|---|---|
+| `id` | `uuid` | 필수 | PK |
+| `account_id` | `uuid` | 필수 | FK → `accounts.id` |
+| `consent_code` | `text` | 필수 | `locationInformation`으로 제한 |
+| `version` | `text` | 필수 | 동의한 위치정보 이용약관 버전 |
+| `accepted_at` | `timestamptz` | 필수 | 동의 시각 |
+| `ended_at` | `timestamptz` | 조건부 | 동의가 끝난 시각 |
+| `end_reason` | `text` | 조건부 | `WITHDRAWN`(철회), `REPLACED`(새 버전 동의) |
+
+- `(consent_code, version)`은 `consent_document_versions`의 복합 PK를 FK로 참조한다. `ended_at`과 `end_reason`은 함께 기록하고 종료 시각은 동의 시각보다 앞설 수 없다. `ended_at IS NULL`인 행은 계정당 하나만 허용한다.
+- 현재 시행 버전에 대한 종료되지 않은 동의만 유효하다. 새 버전에 동의하면 이전 행을 종료하고 새 행을 같은 트랜잭션에 저장한다. 철회 후 다시 동의하면 새 행을 만든다. [동의 이력과 원문 보관](../../../plasurf-docs/design/data-lifecycle.md#동의-이력과-문서-원문)
 
 ### `consent_document_versions`
 
@@ -680,13 +710,13 @@ erDiagram
 |---|---|---|---|
 | `consent_code` | `text` | 필수 | 문서 종류 코드 |
 | `version` | `text` | 필수 | 문서 버전 식별자 |
-| `title` | `text` | 필수 | 이 버전의 표시 제목. 가입 진행 상태의 필수 동의 목록에 반환 |
+| `title` | `text` | 필수 | 이 버전의 표시 제목. 가입 필수 동의 목록 또는 현재 위치 동의 조회에 반환 |
 | `content_key` | `text` | 필수 | 보관된 원문을 읽는 저장소 키 |
 | `content_hash` | `bytea` | 필수 | 원문 무결성 확인값 |
 | `published_at` | `timestamptz` | 필수 | 게시 시각 |
 | `effective_at` | `timestamptz` | 필수 | 적용 시작 시각 |
 
-- PK는 `(consent_code, version)`이다. 이미 게시한 버전의 내용은 고정하고 변경 시 새 버전을 만든다. 신규 가입에는 문서 종류별로 현재 시각까지 적용된 버전 중 `effective_at`이 가장 늦은 버전을 사용한다. 같은 문서의 동일 적용 시각은 고유하게 둔다.
+- PK는 `(consent_code, version)`이다. 이미 게시한 버전의 내용은 고정하고 변경 시 새 버전을 만든다. 가입과 현재 위치 동의에는 문서 종류별로 현재 시각까지 적용된 버전 중 `effective_at`이 가장 늦은 버전을 사용한다. 같은 문서의 동일 적용 시각은 고유하게 둔다.
 - 보존 중인 동의 이력에서 참조하는 문서 버전과 원문은 유지한다.
 
 ### `password_credentials`

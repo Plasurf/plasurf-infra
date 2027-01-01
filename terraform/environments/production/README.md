@@ -117,7 +117,7 @@ DB를 바꿀 때마다 아래 순서로 실행한다.
 
 6. `enable_admin_api = true`로 관리자 API를 만든다. 관리자 도메인은 `VITE_API_MODE=http`로 빌드한 관리자 웹 이미지를 준비한 뒤 `enable_admin_web`과 `enable_admin_load_balancer`를 켜서 공개한다. DNS는 회원 API와 같은 방식으로 `enable_admin_dns_record`를 사용한다.
 
-7. 가입을 열기 전에 아래 순서로 동의 문서 세 건을 등록한다.
+7. [아래 순서](#동의-문서-등록)로 동의 문서를 등록한다. 가입을 열기 전에 `termsOfService`와 `privacy`를, 현재 위치 기능을 열기 전에 `locationInformation`을 등록한다.
 
 DB 역할을 마이그레이션 뒤에 만들었다면 migrate Job을 다시 실행해야 테이블 권한이 부여된다.
 
@@ -251,7 +251,7 @@ Terraform이 만든 값은 두 단계로 바꾼다. 새 값을 만드는 것만�
 
 `plasurf-worker-expire` Job이 매일 04:00에 보관 기한이 지난 데이터를 DB에서 지우고 쓰지 않는 파일의 삭제 작업을 등록한다. **지운 데이터는 DB 백업으로만 되돌릴 수 있다.** 대상과 기준은 [worker 안내](../../../jobs/worker/README.md#만료-데이터-정리)에 있다.
 
-1. V20까지 마이그레이션을 실행한다. `plasurf_worker` 역할을 나중에 만들었다면 migrate Job을 다시 실행해야 권한이 부여된다.
+1. V24까지 마이그레이션을 실행한다. 이전 버전에는 현재 위치 동의 테이블이 없어 Job이 실패로 끝난다. `plasurf_worker` 역할을 나중에 만들었다면 migrate Job을 다시 실행해야 권한이 부여된다.
 2. `worker_image`를 지정하고 `enable_worker_expire_job = true`로 적용한다.
 3. 다음 날 Job이 성공했는지와 로그의 `counts`를 확인한다. `시간이 다 되어` 경고가 반복되면 실행 주기나 시간을 늘린다.
 
@@ -317,7 +317,7 @@ Terraform이 만든 값은 두 단계로 바꾼다. 새 값을 만드는 것만�
 - **관리자 도메인은 아직 공개하지 않는다.** 관리자 웹은 `VITE_API_MODE=http`로 빌드하면 실제 API를 사용하지만, 기본값은 mock이고 이미지를 만드는 Dockerfile이 아직 없다. `enable_admin_load_balancer`를 켜면 `admin.plasurf.com/api/*`는 관리자 API로, 나머지는 관리자 웹으로 보낸다. 관리자 웹의 `/invitation`과 `/password-reset/confirm` 응답에는 웹 이미지에서 `Referrer-Policy: no-referrer`를 적용해야 한다.
 - 회원 API와 관리자 API는 비밀번호 재설정 메일을 응답 뒤에 보내므로 CPU를 항상 할당한다. 인스턴스가 떠 있는 동안 요청이 없어도 비용이 나온다. 최소 인스턴스는 0대지만 가동 확인이나 봇이 계속 호출하면 꺼지지 않으므로, 도메인을 공개한 뒤 인스턴스 수를 확인한다.
 - DB 백업은 회원 정보가 들어 있어 서울 리전에만 저장한다. 서울 리전 전체에 장애가 나면 백업도 쓰지 못할 수 있다. 위치를 바꿔도 이미 만든 백업은 옮겨지지 않는다. 첫 자동 백업이 생기면 저장 위치를 확인한다.
-- Cloud SQL은 기본 비활성화다. DB 역할은 위 순서의 SQL로 직접 만든다. 최대 연결 50개 중 회원 API가 인스턴스당 6개로 최대 18개, 관리자 API가 인스턴스당 4개로 최대 8개를 사용한다. SQL 마이그레이션은 로컬 PostgreSQL 18.7에서 V23까지 적용을 확인했으며 Cloud SQL에서는 검증 전이다.
+- Cloud SQL은 기본 비활성화다. DB 역할은 위 순서의 SQL로 직접 만든다. 최대 연결 50개 중 회원 API가 인스턴스당 6개로 최대 18개, 관리자 API가 인스턴스당 4개로 최대 8개를 사용한다. SQL 마이그레이션은 로컬 PostgreSQL 18.7에서 V24까지 적용을 확인했으며 Cloud SQL에서는 검증 전이다.
 - 이미지 처리기(media-processor)는 기본 비활성화다. 내부 ingress와 인증 필수이며, 1 vCPU·2GiB 인스턴스가 한 번에 한 건을 처리하고 요청은 75초로 제한한다. 업로드 버킷의 CORS는 `PUT`과 `Content-Type`·`x-goog-content-length-range` 헤더만 허용하므로 API가 발급하는 업로드 메서드·헤더와 맞춰야 한다. 실패한 알림은 10~60초 간격으로 다시 보낸다. 명세에 값이 없어 전체 처리 시한 5분에 맞춘 제안값이다. 운영에서 변환을 확인한 뒤 `media` 버킷 권한을 생성과 조회로 줄인다. 데드레터와 알림은 아직 없다.
 - 회원 API는 아직 메일을 보낼 수 없어 이메일 가입 인증을 완료할 수 없다. 앱에 Resend 발송기가 추가되면 키와 발송 설정을 연결한다. 관리자 API의 메일 발송은 `enable_admin_email`로 켠다. 꺼져 있으면 초대·비밀번호 재설정 메일은 늘 실패로 기록된다.
 - 회원 API, 관리자 API, 이미지 처리기는 켜면 앱 지표를 60초마다 보낸다. 서비스를 켠 뒤 Cloud Monitoring의 측정항목 탐색기에서 회원 API와 이미지 처리기는 `hikaricp.connections.active`, 관리자 API는 `r2dbc.pool.acquired`가 보이는지 확인한다. `plasurf.mail.sends`는 메일을 한 번 보낸 뒤 확인하며, 관리자 API의 값은 `realm`이 `ADMIN`이다. 앱 로그에 `지표를 보내지 못했다`가 이어지면 `reason`을 확인한다. 권한을 준 직후의 `HTTP_403`은 반영을 기다리면 사라질 수 있다. 알림 규칙과 업타임 체크는 아직 없다.

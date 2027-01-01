@@ -19,7 +19,7 @@ python consent.py apply --code privacy --version 2027-01-01 \
 |---|---|
 | `--code` | `termsOfService`, `privacy`, `locationInformation` 중 하나 |
 | `--version` | 한국 시간 기준 시행일 `YYYY-MM-DD` |
-| `--title` | 가입 화면에 표시할 제목 |
+| `--title` | 가입이나 현재 위치 동의 화면에 표시할 제목 |
 | `--effective-at` | 시간대를 포함한 적용 시각. 한국 날짜가 버전과 같고, 등록하는 시각보다 빠르지 않아야 한다 |
 | `--sha256` | `apply`에만 필요하다. 확인한 뒤 파일이 바뀌었으면 중단한다 |
 

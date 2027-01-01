@@ -138,6 +138,17 @@ BEGIN
             ON account_purge_jobs TO plasurf_worker;
     END IF;
 
+    -- 현재 위치 동의. 회원 백엔드는 동의를 추가하고 종료만 기록하며, 지난 이력은 worker가 지운다.
+    IF to_regclass('account_location_consents') IS NOT NULL THEN
+        IF to_regrole('plasurf_member') IS NOT NULL THEN
+            GRANT SELECT, INSERT, UPDATE (ended_at, end_reason) ON account_location_consents TO plasurf_member;
+        END IF;
+
+        IF to_regrole('plasurf_worker') IS NOT NULL THEN
+            GRANT SELECT, DELETE ON account_location_consents TO plasurf_worker;
+        END IF;
+    END IF;
+
     -- SGIS 조회. 장소는 행정구역만 바꿀 수 있다. 조회 상태와 호출 집계는 worker만 다룬다.
     IF to_regclass('place_region_lookups') IS NOT NULL AND to_regrole('plasurf_worker') IS NOT NULL THEN
         GRANT SELECT (id, latitude, longitude, sigungu_code, admin_location_changed_at, created_at),

@@ -22,7 +22,7 @@ from common import connect
 TABLES = [
     "member_sessions", "member_refresh_tokens", "email_verifications", "member_oauth_requests", "signup_sessions",
     "login_throttles", "password_reset_requests", "admin_sessions", "admin_account_tokens", "profile_username_reservations",
-    "post_creation_keys", "account_consents", "audit_outbox", "moderation_action_reports", "moderation_actions", "reports",
+    "post_creation_keys", "account_consents", "account_location_consents", "audit_outbox", "moderation_action_reports", "moderation_actions", "reports",
     "report_snapshots", "post_photos", "profile_place_photos", "media", "place_photo_uploads", "media_deletion_jobs",
     "profiles", "accounts",
 ]  # fmt: skip
@@ -205,12 +205,17 @@ class ExpireTest(unittest.TestCase):
         def account(withdrawn):
             account_id = self.add("accounts", status="'WITHDRAWN'" if withdrawn else "'ACTIVE'", email="NULL" if withdrawn else "gen_random_uuid()::text", withdrawal_requested_at=withdrawn or "NULL", purge_after=withdrawn or "NULL", withdrawn_at=withdrawn or "NULL", created_at="now()", updated_at="now()")
             self.add("account_consents", account_id=f"'{account_id}'", consent_code="'terms'", version="'1'", accepted_at="now() - interval '3 years'")
+            for ended in ("now() - interval '2 years'", "NULL"):
+                self.add("account_location_consents", account_id=f"'{account_id}'", consent_code="'locationInformation'", version="'1'", accepted_at="now() - interval '3 years'", ended_at=ended, end_reason="NULL" if ended == "NULL" else "'WITHDRAWN'")
             return account_id
 
         gone = account("now() - interval '90 days 1 minute'")
-        kept = {account(None), account("now() - interval '89 days'")}
-        self.expire()
+        kept = {account(None), account("now() - interval '89 days 23 hours 59 minutes'")}
+        result = self.expire()
+        self.assertEqual((3, 0), (result.succeeded, result.failed), self.output.getvalue())
         self.assertEqual(kept, self.left("account_consents", "account_id"))
+        self.assertEqual(kept, self.left("account_location_consents", "account_id"))
+        self.assertEqual(4, len(self.left("account_location_consents")))
         self.assertIn(gone, self.left("accounts"))
 
     def test_audit_rows_only_after_storage(self):

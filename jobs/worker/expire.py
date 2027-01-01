@@ -34,6 +34,9 @@ VERIFICATION_ENDED = """(
         WHERE v.purpose = 'SIGNUP' AND s.id = v.target_id AND s.expires_at > now())
 )"""
 
+# 동의 이력은 계정 파기를 마친 뒤 90일 동안 남긴다. 철회했거나 새 버전으로 바뀐 이력도 같다.
+CONSENT_ENDED = "EXISTS (SELECT 1 FROM accounts a WHERE a.id = t.account_id AND a.withdrawn_at <= now() - interval '90 days')"
+
 # 조건만으로 지울 수 있는 표. LEAST는 빈 값을 빼고 가장 이른 시각을 고른다.
 EXPIRED_ROWS = {
     "email_verifications": ("email_verifications v", VERIFICATION_ENDED, "v.send_deadline_at"),
@@ -56,11 +59,8 @@ EXPIRED_ROWS = {
     ),
     "profile_username_reservations": ("profile_username_reservations t", "t.reserved_until <= now()", "t.reserved_until"),
     "post_creation_keys": ("post_creation_keys t", "t.expires_at <= now()", "t.expires_at"),
-    "account_consents": (
-        "account_consents t",
-        "EXISTS (SELECT 1 FROM accounts a WHERE a.id = t.account_id AND a.withdrawn_at <= now() - interval '90 days')",
-        "t.accepted_at",
-    ),
+    "account_consents": ("account_consents t", CONSENT_ENDED, "t.accepted_at"),
+    "account_location_consents": ("account_location_consents t", CONSENT_ENDED, "t.accepted_at"),
     "audit_outbox": ("audit_outbox t", "t.published_at <= now() - interval '30 days'", "t.published_at"),
 }
 
