@@ -18,6 +18,9 @@ mock_provider "google" {
   }
 }
 mock_provider "google-beta" {}
+mock_provider "google" {
+  alias = "billing"
+}
 
 variables {
   project_id      = "test-project"
@@ -42,6 +45,158 @@ run "defaults_off" {
     condition     = length(setintersection(keys(google_project_service.api), ["monitoring.googleapis.com", "telemetry.googleapis.com"])) == 2
     error_message = "앱 지표를 받을 API가 빠짐"
   }
+}
+
+run "alerts_off" {
+  command = plan
+  assert {
+    condition     = length(google_monitoring_alert_policy.metric) + length(google_monitoring_alert_policy.backup) + length(google_monitoring_alert_policy.uptime) + length(google_monitoring_uptime_check_config.web) + length(google_monitoring_notification_channel.email) + length(google_billing_budget.monthly) == 0 && !contains(keys(google_project_service.api), "billingbudgets.googleapis.com")
+    error_message = "꺼진 상태에서 알림이나 예산 생성"
+  }
+}
+
+run "alerts_without_workers" {
+  command = plan
+  variables {
+    enable_alerts = true
+    alert_emails  = ["a@example.com", "b@example.com"]
+  }
+  assert {
+    condition     = join(",", keys(google_monitoring_alert_policy.metric)) == "account_purge_retry,audit_delay,database_connections,database_cpu,database_disk,database_memory,job_failed,login_blocks_admin,login_blocks_member,mail_failures,mail_quota,media_deletion_retry,media_failures,media_stuck,oauth_interruptions,server_errors,slow_responses"
+    error_message = "알림 목록"
+  }
+  assert {
+    condition     = length(google_monitoring_notification_channel.email) == 2 && length(google_monitoring_uptime_check_config.web) == 0 && length(google_billing_budget.monthly) == 0
+    error_message = "수신처, 또는 함께 켜진 업타임 체크나 예산"
+  }
+  assert {
+    condition     = alltrue([for policy in google_monitoring_alert_policy.metric : policy.conditions[0].condition_prometheus_query_language[0].disable_metric_validation])
+    error_message = "지표가 들어오기 전에 만들 수 없는 알림"
+  }
+  # 초기 기준값
+  assert {
+    condition = { for key, policy in google_monitoring_alert_policy.metric : key => "${regex("[<>=]+ [0-9.]+$", policy.conditions[0].condition_prometheus_query_language[0].query)} ${policy.conditions[0].condition_prometheus_query_language[0].duration}" } == {
+      account_purge_retry  = ">= 1 10800s"
+      audit_delay          = "> 3600 0s"
+      database_connections = "> 40 300s"
+      database_cpu         = "> 0.8 900s"
+      database_disk        = "> 0.9 300s"
+      database_memory      = "> 0.9 900s"
+      job_failed           = "> 0 0s"
+      login_blocks_admin   = ">= 3 0s"
+      login_blocks_member  = ">= 20 0s"
+      mail_failures        = ">= 3 0s"
+      mail_quota           = ">= 1 0s"
+      media_deletion_retry = ">= 10 7200s"
+      media_failures       = ">= 10 0s"
+      media_stuck          = ">= 20 3600s"
+      oauth_interruptions  = ">= 3 0s"
+      server_errors        = ">= 0.05 0s"
+      slow_responses       = ">= 20 600s"
+    }
+    error_message = "알림 기준값"
+  }
+  assert {
+    condition     = strcontains(google_monitoring_alert_policy.backup[0].conditions[0].condition_matched_log[0].filter, "windowStatus=(\"STATUS_FAILED\" OR \"STATUS_SKIPPED\")") && strcontains(google_monitoring_alert_policy.backup[0].conditions[0].condition_matched_log[0].filter, "projects/test-project/logs/")
+    error_message = "백업 실패 로그 조건"
+  }
+}
+
+run "alerts_for_scheduled_workers" {
+  command = plan
+  variables {
+    enable_alerts               = true
+    alert_emails                = ["a@example.com"]
+    enable_database             = true
+    enable_media_processor      = true
+    media_bucket_name           = "media-x"
+    uploads_bucket_name         = "uploads-x"
+    media_processor_image       = "api:1"
+    enable_audit_bucket         = true
+    audit_bucket_name           = "audit-x"
+    worker_image                = "worker:1"
+    enable_worker_audit_job     = true
+    enable_worker_media_job     = true
+    enable_worker_expire_job    = true
+    enable_worker_metrics_job   = true
+    enable_worker_purge_job     = true
+    enable_worker_sgis_job      = true
+    enable_worker_sgis_schedule = true
+  }
+  assert {
+    condition     = { for key, policy in google_monitoring_alert_policy.metric : key => join(" ", regex("job_name=\"([a-z-]+)\"}\\[([0-9a-z]+)\\]", policy.conditions[0].condition_prometheus_query_language[0].query)) if startswith(key, "job_missing_") } == { for task, window in { audit = "1h", expire = "25h", media = "2h", metrics = "1h", purge = "3h", sgis = "1h" } : "job_missing_${task}" => "plasurf-worker-${task} ${window}" }
+    error_message = "미실행 알림의 작업 또는 시간"
+  }
+}
+
+run "no_missing_alert_without_schedule" {
+  command = plan
+  variables {
+    enable_alerts          = true
+    alert_emails           = ["a@example.com"]
+    enable_database        = true
+    worker_image           = "worker:1"
+    enable_worker_sgis_job = true
+  }
+  assert {
+    condition     = !contains(keys(google_monitoring_alert_policy.metric), "job_missing_sgis")
+    error_message = "일정이 없는 작업에 미실행 알림 생성"
+  }
+}
+
+run "reject_alerts_without_email" {
+  command = plan
+  variables { enable_alerts = true }
+  expect_failures = [var.enable_alerts]
+}
+
+run "reject_prefixed_alert_email" {
+  command = plan
+  variables { alert_emails = ["user:a@example.com"] }
+  expect_failures = [var.alert_emails]
+}
+
+run "reject_uptime_without_load_balancer" {
+  command = plan
+  variables {
+    enable_alerts        = true
+    alert_emails         = ["a@example.com"]
+    uptime_check_targets = ["web"]
+  }
+  expect_failures = [var.uptime_check_targets]
+}
+
+run "reject_admin_uptime_without_load_balancer" {
+  command = plan
+  variables {
+    enable_alerts            = true
+    alert_emails             = ["a@example.com"]
+    enable_web               = true
+    enable_web_load_balancer = true
+    uptime_check_targets     = ["admin"]
+  }
+  expect_failures = [var.uptime_check_targets]
+}
+
+run "reject_uptime_without_alerts" {
+  command = plan
+  variables {
+    enable_web               = true
+    enable_web_load_balancer = true
+    uptime_check_targets     = ["web"]
+  }
+  expect_failures = [var.uptime_check_targets]
+}
+
+run "reject_budget_without_account" {
+  command = plan
+  variables {
+    enable_alerts       = true
+    alert_emails        = ["a@example.com"]
+    enable_budget_alert = true
+    project_number      = "123"
+  }
+  expect_failures = [var.enable_budget_alert]
 }
 
 run "github_image_push" {
@@ -1180,6 +1335,12 @@ run "full" {
     enable_admin_dns_record    = true
     enable_admin_email         = true
     enable_api_email           = true
+    enable_alerts              = true
+    alert_emails               = ["ops@example.com"]
+    uptime_check_targets       = ["web", "admin"]
+    enable_budget_alert        = true
+    billing_account_id         = "AAAAAA-BBBBBB-CCCCCC"
+    project_number             = "123"
     enable_consent_job         = true
     enable_first_owner_job     = true
     consent_image              = "consent:1"
@@ -1257,5 +1418,17 @@ run "full" {
   assert {
     condition     = alltrue([for service in concat(values(google_cloud_run_v2_service.web), google_cloud_run_v2_service.api, google_cloud_run_v2_service.admin_api) : service.invoker_iam_disabled && service.ingress == "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER"]) && length(google_cloud_run_v2_service.web) == 2
     error_message = "공개 서비스 호출 설정"
+  }
+  assert {
+    condition     = alltrue([for policy in concat(values(google_monitoring_alert_policy.metric), google_monitoring_alert_policy.backup, values(google_monitoring_alert_policy.uptime)) : policy.notification_channels == tolist([google_monitoring_notification_channel.email["ops@example.com"].id])]) && google_billing_budget.monthly[0].all_updates_rule[0].monitoring_notification_channels == tolist([google_monitoring_notification_channel.email["ops@example.com"].id])
+    error_message = "수신처가 연결되지 않은 알림"
+  }
+  assert {
+    condition     = { for key, check in google_monitoring_uptime_check_config.web : key => "${check.monitored_resource[0].labels.host}${check.http_check[0].path}" } == { web = "plasurf.com/", admin = "admin.plasurf.com/" } && alltrue([for key, policy in google_monitoring_alert_policy.uptime : strcontains(policy.conditions[0].condition_threshold[0].filter, "\"${google_monitoring_uptime_check_config.web[key].uptime_check_id}\"")])
+    error_message = "업타임 체크 대상 또는 알림 연결"
+  }
+  assert {
+    condition     = google_billing_budget.monthly[0].amount[0].specified_amount[0].units == "100000" && google_billing_budget.monthly[0].amount[0].specified_amount[0].currency_code == "KRW" && google_billing_budget.monthly[0].threshold_rules[*].threshold_percent == tolist([0.7, 1]) && google_billing_budget.monthly[0].budget_filter[0].projects == toset(["projects/123"])
+    error_message = "예산 금액 또는 범위"
   }
 }

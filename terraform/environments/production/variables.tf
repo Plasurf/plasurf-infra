@@ -627,3 +627,71 @@ variable "secret_versions" {
     error_message = "secrets.tf에 있는 이름과 숫자 버전만 지정할 수 있습니다."
   }
 }
+
+variable "enable_alerts" {
+  description = "운영 알림 규칙과 이메일 수신처 생성 여부. 지표가 아직 없는 대상의 규칙도 함께 만든다."
+  type        = bool
+  default     = false
+  validation {
+    condition     = !var.enable_alerts || length(var.alert_emails) > 0
+    error_message = "알림을 활성화하려면 alert_emails에 수신 이메일이 필요합니다."
+  }
+}
+
+variable "alert_emails" {
+  description = "운영 알림을 받을 이메일. 공개 저장소에 올리지 않는다."
+  type        = set(string)
+  default     = []
+  validation {
+    condition     = alltrue([for email in var.alert_emails : can(regex("^[^@\\s:]+@[^@\\s]+$", email))])
+    error_message = "user: 같은 접두사 없이 이메일 주소만 입력해야 합니다."
+  }
+}
+
+variable "uptime_check_targets" {
+  description = "업타임 체크를 켤 웹. web은 회원 웹, admin은 관리자 웹이다. 도메인이 실제로 열린 뒤에 추가한다."
+  type        = set(string)
+  default     = []
+  validation {
+    condition     = length(setsubtract(var.uptime_check_targets, ["web", "admin"])) == 0
+    error_message = "web과 admin만 지정할 수 있습니다."
+  }
+  validation {
+    condition     = length(var.uptime_check_targets) == 0 || var.enable_alerts
+    error_message = "업타임 체크를 활성화하려면 enable_alerts가 필요합니다."
+  }
+  validation {
+    condition     = (!contains(var.uptime_check_targets, "web") || var.enable_web_load_balancer) && (!contains(var.uptime_check_targets, "admin") || var.enable_admin_load_balancer)
+    error_message = "업타임 체크를 켤 웹의 로드밸런서가 필요합니다."
+  }
+}
+
+variable "enable_budget_alert" {
+  description = "월 비용 예산 알림 생성 여부. 적용하는 계정에 결제 계정의 예산 생성 권한이 필요하다."
+  type        = bool
+  default     = false
+  validation {
+    condition     = !var.enable_budget_alert || (var.enable_alerts && var.billing_account_id != "" && var.project_number != "")
+    error_message = "예산 알림을 활성화하려면 enable_alerts, billing_account_id, project_number가 필요합니다."
+  }
+}
+
+variable "billing_account_id" {
+  description = "운영 프로젝트에 연결된 결제 계정 ID"
+  type        = string
+  default     = ""
+  validation {
+    condition     = var.billing_account_id == "" || can(regex("^[0-9A-F]{6}-[0-9A-F]{6}-[0-9A-F]{6}$", var.billing_account_id))
+    error_message = "결제 계정 ID는 XXXXXX-XXXXXX-XXXXXX 형식이어야 합니다."
+  }
+}
+
+variable "project_number" {
+  description = "운영 GCP 프로젝트 번호. 예산을 이 프로젝트로 한정하는 데 쓴다."
+  type        = string
+  default     = ""
+  validation {
+    condition     = var.project_number == "" || can(regex("^[0-9]+$", var.project_number))
+    error_message = "프로젝트 번호는 숫자여야 합니다."
+  }
+}
