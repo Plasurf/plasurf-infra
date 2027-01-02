@@ -34,7 +34,7 @@ variables {
 run "defaults_off" {
   command = plan
   assert {
-    condition     = length(google_secret_manager_secret.app) == 0 && length(google_secret_manager_secret_version.generated) == 0 && length(google_cloud_run_v2_service.api) == 0 && length(google_cloud_run_v2_job.migrate) == 0 && length(google_cloud_run_v2_job.consent) == 0 && length(google_cloud_run_v2_job.first_owner) == 0 && length(google_iam_workload_identity_pool.github) == 0 && length(google_service_account.image_push) == 0 && length(google_storage_bucket.audit) == 0 && length(google_storage_bucket.evidence) == 0 && length(google_storage_bucket.imports) == 0 && length(google_cloud_run_v2_job.place_import) == 0 && length(google_project_iam_custom_role.blob_signer) == 0 && length(google_cloud_run_v2_job.worker) == 0 && length(google_cloud_scheduler_job.worker) == 0
+    condition     = length(google_secret_manager_secret.app) == 0 && length(google_secret_manager_secret_version.generated) == 0 && length(google_cloud_run_v2_service.api) == 0 && length(google_cloud_run_v2_job.migrate) == 0 && length(google_cloud_run_v2_job.consent) == 0 && length(google_cloud_run_v2_job.first_owner) == 0 && length(google_iam_workload_identity_pool.github) == 0 && length(google_service_account.image_push) == 0 && length(google_storage_bucket.audit) == 0 && length(google_storage_bucket.evidence) == 0 && length(google_storage_bucket.imports) == 0 && length(google_cloud_run_v2_job.place_import) == 0 && length(google_project_iam_custom_role.blob_signer) == 0 && length(google_cloud_run_v2_job.worker) == 0 && length(google_cloud_scheduler_job.worker) == 0 && length(google_logging_project_exclusion.api_coordinates) == 0
     error_message = "기본값에서 생성됨"
   }
   assert {
@@ -276,6 +276,13 @@ run "api_without_oauth" {
   assert {
     condition     = keys(google_project_iam_member.metrics_writer) == ["api"]
     error_message = "꺼진 이미지 처리기에 지표 쓰기 권한 생성"
+  }
+  # 필터의 정규식을 꺼내 실제 요청 주소에 대 본다.
+  assert {
+    condition = [for query in ["places/map?south=37.5&west=126.9&north=37.6&east=127", "places/map?limit=20&centerLatitude=37.5", "places/map?centerLongitude=126.9", "discovery/map-highlights?south=37.5", "places?q=south", "places?northern=1", "places/southeast"] :
+      can(regex(regex("requestUrl=~\"(.+)\"", google_logging_project_exclusion.api_coordinates[0].filter)[0], "https://api.plasurf.com/api/v1/${query}"))
+    ] == [true, true, true, true, false, false, false]
+    error_message = "좌표 요청 로그의 제외 범위"
   }
   assert {
     condition     = !google_cloud_run_v2_service.api[0].invoker_iam_disabled

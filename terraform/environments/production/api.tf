@@ -142,3 +142,16 @@ resource "google_cloud_run_v2_service" "api" {
     google_storage_bucket_iam_member.api_read_media,
   ]
 }
+
+# 지도 영역과 중심 좌표가 쿼리에 있으면 요청 로그에 남으므로 저장하지 않는다. 요청 수와 응답 시간 지표는 그대로 집계된다.
+resource "google_logging_project_exclusion" "api_coordinates" {
+  count       = var.enable_api ? 1 : 0
+  name        = "plasurf-api-coordinates"
+  description = "회원 API의 지도 조회처럼 좌표 쿼리가 있는 요청 로그 제외"
+  filter      = <<-EOT
+    resource.type="cloud_run_revision"
+    resource.labels.service_name="plasurf-api"
+    httpRequest.requestUrl=~"[?&](south|west|north|east|centerLatitude|centerLongitude)="
+  EOT
+  depends_on  = [google_project_service.api]
+}

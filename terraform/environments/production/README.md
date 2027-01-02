@@ -13,7 +13,7 @@
 - `web.tf`, `load_balancer.tf`: 웹 Cloud Run 서비스와 회원 웹·API·관리자 도메인용 HTTPS 로드밸런서
 - `secrets.tf`: Secret Manager 항목과 실행 주체별 읽기 권한
 - `migrate.tf`: 앱 배포 전에 실행하는 Flyway Job과 GitHub Actions의 실행 계정
-- `api.tf`: 회원 API Cloud Run 서비스
+- `api.tf`: 회원 API Cloud Run 서비스와 좌표가 있는 요청의 로그 제외
 - `legal.tf`: 동의 문서 원문 버킷과 회원 API의 읽기 권한
 - `consent.tf`: 동의 문서 등록 Job과 운영자의 실행 권한
 - `place_import.tf`: 외부 장소 데이터 버킷, 상권정보 첫 적재 Job과 운영자의 권한
@@ -400,6 +400,7 @@ Job은 이 배포본의 폴더만 읽고 `runs/`에 새 파일만 만들 수 있
 - 공개 서비스에는 `allUsers` 권한을 주지 않는다. 조직 정책(`iam.allowedPolicyMemberDomains`)이 조직 밖 주체에 권한을 주는 것을 막기 때문이다. 대신 로드밸런서에 도메인을 연결할 때 서비스의 호출 권한 검사를 끈다(`invoker_iam_disabled`). ingress 제한은 그대로여서 로드밸런서와 내부 요청만 들어온다. 실제 GCP에서는 아직 확인하지 않았다.
 - 관리자 도메인은 기본적으로 꺼져 있다. 관리자 웹 이미지는 `VITE_API_MODE=http`로 빌드해 실제 API를 사용한다. `enable_admin_load_balancer`를 켜면 `admin.plasurf.com/api/*`는 관리자 API로, 나머지는 관리자 웹으로 보낸다. 관리자 웹의 `/invitation`과 `/password-reset/confirm` 응답에는 웹 이미지에서 `Referrer-Policy: no-referrer`를 적용해야 한다.
 - 회원 API와 관리자 API는 비밀번호 재설정 메일을 응답 뒤에 보내므로 CPU를 항상 할당한다. 인스턴스가 떠 있는 동안 요청이 없어도 비용이 나온다. 최소 인스턴스는 0대지만 가동 확인이나 봇이 계속 호출하면 꺼지지 않으므로, 도메인을 공개한 뒤 인스턴스 수를 확인한다.
+- 지도 조회 주소에는 이용자의 위치가 될 수 있는 좌표가 들어 있어 Cloud Run 요청 로그에서 제외한다. 이 요청은 5xx가 나도 요청 로그에 남지 않으므로 앱 로그와 지표로 확인한다. 로드밸런서 로그는 꺼져 있으며, 켜려면 같은 제외를 먼저 추가한다. 이미 저장된 로그는 지워지지 않는다.
 - DB 백업은 회원 정보가 들어 있어 서울 리전에만 저장한다. 서울 리전 전체에 장애가 나면 백업도 쓰지 못할 수 있다. 위치를 바꿔도 이미 만든 백업은 옮겨지지 않는다. 첫 자동 백업이 생기면 저장 위치를 확인한다.
 - Cloud SQL은 기본 비활성화다. DB 역할은 위 순서의 SQL로 직접 만든다. 최대 연결 50개 중 회원 API가 인스턴스당 6개로 최대 18개, 관리자 API가 인스턴스당 4개로 최대 8개를 사용한다. SQL 마이그레이션은 로컬 PostgreSQL 18.7에서 V25까지 적용을 확인했으며 Cloud SQL에서는 검증 전이다.
 - 이미지 처리기(media-processor)는 기본 비활성화다. 내부 ingress와 인증 필수이며, 1 vCPU·2GiB 인스턴스가 한 번에 한 건을 처리하고 요청은 75초로 제한한다. 업로드 버킷의 CORS는 `PUT`과 `Content-Type`·`x-goog-content-length-range` 헤더만 허용하므로 API가 발급하는 업로드 메서드·헤더와 맞춰야 한다. 실패한 알림은 10~60초 간격으로 다시 보낸다. 명세에 값이 없어 전체 처리 시한 5분에 맞춘 제안값이다. 운영에서 변환을 확인한 뒤 `media` 버킷 권한을 생성과 조회로 줄인다. 데드레터와 알림은 아직 없다.
