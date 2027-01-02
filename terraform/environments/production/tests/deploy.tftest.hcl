@@ -19,6 +19,9 @@ mock_provider "google" {
   }
 }
 mock_provider "google-beta" {}
+mock_provider "google" {
+  alias = "billing"
+}
 
 variables {
   project_id      = "test-project"
