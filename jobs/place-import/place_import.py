@@ -221,6 +221,8 @@ def summarize(scan: source.Scan, mapping: source.Mapping) -> dict:
         "heldUnmappedByCode": dict(sorted(scan.unmapped.items())),
         "heldByReason": {"UNMAPPED_CATEGORY": scan.unmapped.total(), **dict(sorted(reasons.items()))},
         "heldRows": [{"externalId": external_id, "reason": reason} for external_id, reason in scan.held],
+        "names": dict(sorted(scan.names.items())),
+        "nameReview": [{"externalId": external_id, "reason": reason} for external_id, reason in scan.review],
         "unreadableFloors": dict(scan.unreadable_floors.most_common()),
     }
 
@@ -231,6 +233,9 @@ def print_scan(scan: source.Scan) -> None:
     print(f"제외 {scan.excluded.total()}행, 매핑하지 않은 업종 {scan.unmapped.total()}행, 같은 값의 중복 {scan.duplicates}행")
     held = Counter(reason for _, reason in scan.held)
     print("보류한 후보: " + (", ".join(f"{reason} {count}" for reason, count in held.most_common()) or "없음"))
+    print("장소명 처리: " + (", ".join(f"{kind} {count}" for kind, count in sorted(scan.names.items())) or "없음"))
+    review = Counter(reason for _, reason in scan.review)
+    print("적재 뒤 확인할 이름: " + (", ".join(f"{reason} {count}" for reason, count in review.most_common()) or "없음"))
     floors = ", ".join(f"{kind} {count}" for kind, count in scan.unreadable_floors.most_common(10))
     print(f"해석하지 못한 층 표기 {scan.unreadable_floors.total()}건: {floors or '없음'}", flush=True)
 

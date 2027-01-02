@@ -276,7 +276,7 @@ Terraform이 만든 값은 두 단계로 바꾼다. 새 값을 만드는 것만�
 
 4. CI 결과 요약의 digest를 `place_import_image`에 `.../place-import@sha256:...` 형식으로 지정하고 `enable_place_import_job = true`로 적용한다.
 5. `SUPERADMIN`이 관리자 화면에서 [초기 카테고리 11개](../../../../plasurf-docs/design/place-import/semas.md#초기-카테고리와-기본-아이콘)를 등록한다. 운영자는 반영 결과를 확인할 때까지 카테고리 편집을 중단한다고 알린다.
-6. `preview`를 실행하고 결과 파일의 건수와 보류 사유를 검토한다. 실행 ID는 Job 로그의 첫 줄에 있다.
+6. `preview`를 실행하고 결과 파일의 건수, 보류 사유와 [장소명 처리](../../../jobs/place-import/README.md#실행-결과)를 검토한다. 실행 ID는 Job 로그의 첫 줄에 있다.
 
    ```sh
    gcloud run jobs execute plasurf-place-import --region asia-northeast3 --wait --args=preview
@@ -292,7 +292,7 @@ Terraform이 만든 값은 두 단계로 바꾼다. 새 값을 만드는 것만�
    gcloud run jobs execute plasurf-place-import --region asia-northeast3 --wait --args=apply,--preview,RUN_ID
    ```
 
-8. 카테고리별로 몇 곳을 골라 이름, 주소, 지도 위치와 층을 화면에서 확인한 뒤 카테고리 편집을 재개한다.
+8. 카테고리별로 몇 곳을 골라 이름, 주소, 지도 위치와 층을 화면에서 확인한 뒤 카테고리 편집을 재개한다. `SUPERADMIN`은 결과의 `source.nameReview`에 있는 장소의 이름을 확인한다.
 9. `enable_place_import_job = false`로 Job을 지운다. 버킷은 다음 분기 데이터와 비교할 때까지 남긴다. 이어서 [SGIS 행정구역 조회](#sgis-행정구역-조회)를 시험한다.
 
 Job은 이 배포본의 폴더만 읽고 `runs/`에 새 파일만 만들 수 있다. 실행 권한이 있으면 환경 변수도 바꿔 실행할 수 있어 `plasurf_import` 비밀번호가 외부로 나갈 수 있으므로 지정된 운영자에게만 준다. 로그를 읽는 권한(`roles/logging.viewer`)은 이 구성에서 부여하지 않는다.

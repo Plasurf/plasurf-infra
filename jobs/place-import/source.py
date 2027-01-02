@@ -11,6 +11,9 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import BinaryIO, NamedTuple
 
+import place_name
+from place_name import text
+
 SEOUL = "11"
 DISTRICTS = {
     "11110": "종로구", "11140": "중구", "11170": "용산구", "11200": "성동구", "11215": "광진구",
@@ -22,18 +25,15 @@ DISTRICTS = {
 # 서울을 조금 넉넉하게 감싸는 범위. 경도와 위도가 바뀌거나 다른 지역인 좌표를 막는다.
 LONGITUDE = (126.7, 127.3)
 LATITUDE = (37.4, 37.75)
-MAX_NAME = 100
 
 STORE_COLUMNS = (
-    "상가업소번호", "상호명", "상권업종소분류코드", "상권업종소분류명", "시도코드", "시도명", "시군구코드", "시군구명",
+    "상가업소번호", "상호명", "지점명", "상권업종소분류코드", "상권업종소분류명", "시도코드", "시도명", "시군구코드", "시군구명",
     "행정동명", "지번주소", "도로명주소", "층정보", "경도", "위도",
 )  # fmt: skip
 CODE_COLUMNS = ("소분류코드", "소분류명")
 
 # 유니코드 White_Space. 정규식 \s와 달리 U+001C~U+001F를 포함하지 않는다.
 WHITE_SPACE = re.compile("[\t-\r \x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+")
-# 관리자 API의 일반 텍스트와 같은 기준(Java Character.isWhitespace). 줄바꿈 없는 공백은 지우지 않는다.
-TEXT_SPACE = "\t\n\x0b\x0c\r\x1c\x1d\x1e\x1f \u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2008\u2009\u200a\u2028\u2029\u205f\u3000"
 
 
 class SourceError(Exception):
@@ -61,6 +61,8 @@ class Mapping:
     base_date: str
     expected_rows: int
     expected_candidates: dict[str, int]
+    # 장소명 보류 사유와 지점명을 붙인 조건별 행 수
+    expected_names: dict[str, int]
     icons: dict[str, str]
     excluded: dict[str, str]
     names: dict[str, str]
@@ -77,10 +79,14 @@ class Scan:
     district_candidates: Counter = field(default_factory=Counter)
     category_candidates: Counter = field(default_factory=Counter)
     unreadable_floors: Counter = field(default_factory=Counter)
+    # 후보 행의 장소명을 보류한 사유, 문자 정리, 지점명 판단별 행 수
+    names: Counter = field(default_factory=Counter)
     duplicates: int = 0
     # 보류한 후보 행의 상가업소번호와 사유
     held: list[tuple[str, str]] = field(default_factory=list)
     places: list[Place] = field(default_factory=list)
+    # 등록하지만 적재 뒤 이름을 확인해야 하는 장소의 상가업소번호와 사유
+    review: list[tuple[str, str]] = field(default_factory=list)
     # 이 입력으로는 적재할 수 없는 이유
     issues: list[str] = field(default_factory=list)
 
@@ -95,6 +101,7 @@ def load_mapping(path: str) -> Mapping:
         base_date=data["baseDate"],
         expected_rows=data["expectedSourceRows"],
         expected_candidates=data["expectedCandidates"],
+        expected_names=data["expectedNames"],
         icons=data["categoryIcons"],
         excluded=data["excluded"],
         names={item["code"]: item["name"] for item in data["mappings"]},
@@ -119,10 +126,6 @@ class HashingReader(io.RawIOBase):
         self.size += len(data)
         self.digest.update(data)
         return len(data)
-
-
-def text(value: str) -> str:
-    return unicodedata.normalize("NFC", value.strip(TEXT_SPACE))
 
 
 def optional(value: str) -> str | None:
@@ -170,15 +173,16 @@ def read_codes(content: bytes) -> dict[str, str]:
     return {row["소분류코드"].strip(): (row["소분류명"] or "").strip() for row in reader if row["소분류코드"]}
 
 
-def parse(row: dict[str, str], code: str, scan: Scan) -> Place | str:
+def parse(row: dict[str, str], code: str, category_name: str, scan: Scan) -> Place | str:
     """등록할 장소. 보류해야 하면 사유를 돌려준다."""
     if not row["상가업소번호"].strip():
         return "MISSING_EXTERNAL_ID"
     if any("\0" in row[column] for column in STORE_COLUMNS):
         return "UNSTORABLE_CHARACTER"
-    name = text(row["상호명"])
-    if not 1 <= len(name) <= MAX_NAME:
-        return "INVALID_NAME_LENGTH"
+    name = place_name.build(row["상호명"], row["지점명"], code, category_name)
+    scan.names.update(kind for kind in (name.held, name.branch, *name.cleaned) if kind)
+    if name.held:
+        return name.held
     longitude, latitude = coordinate(row["경도"], LONGITUDE), coordinate(row["위도"], LATITUDE)
     if longitude is None or latitude is None:
         return "INVALID_COORDINATE"
@@ -187,7 +191,7 @@ def parse(row: dict[str, str], code: str, scan: Scan) -> Place | str:
         scan.unreadable_floors[unreadable] += 1
     return Place(
         external_id=row["상가업소번호"].strip(),
-        name=name,
+        name=name.value,
         road_address=address(row["도로명주소"]),
         lot_address=address(row["지번주소"]),
         detail_location=detail,
@@ -227,6 +231,7 @@ def scan_stores(stream: BinaryIO, codes: dict[str, str], mapping: Mapping) -> Sc
             scan.places.append(place)
         elif isinstance(place, Held):
             scan.held.append((external_id, place.reason))
+    scan.review = [(place.external_id, reason) for place in scan.places for reason in place_name.review_reasons(place.name)]
     scan.issues = check(scan, codes, names_in_file, mapping)
     return scan
 
@@ -258,7 +263,7 @@ def add_row(row, mapping: Mapping, scan: Scan, seen: dict, conflicts: Counter, n
             names_in_file[code] = "(여러 이름)"
         scan.district_candidates[district] += 1
         scan.category_candidates[category] += 1
-        parsed = parse(row, code, scan)
+        parsed = parse(row, code, mapping.names[code], scan)
         value = Held(parsed) if isinstance(parsed, str) else parsed
 
     external_id = row["상가업소번호"].strip()
@@ -298,4 +303,7 @@ def check(scan: Scan, codes: dict[str, str], names_in_file: dict[str, str], mapp
     for category, expected in mapping.expected_candidates.items():
         if scan.category_candidates[category] != expected:
             issues.append(f"{category} 후보 수가 다르다: 기준 {expected}, 실제 {scan.category_candidates[category]}")
+    for kind, expected in mapping.expected_names.items():
+        if scan.names[kind] != expected:
+            issues.append(f"장소명 {kind} 행 수가 다르다: 기준 {expected}, 실제 {scan.names[kind]}")
     return issues

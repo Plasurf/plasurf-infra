@@ -1,3 +1,4 @@
+import dataclasses
 import io
 import unicodedata
 import unittest
@@ -22,6 +23,9 @@ class MappingTest(unittest.TestCase):
         self.assertEqual(len(MAPPING.categories), 89)
         self.assertEqual(sum(MAPPING.expected_candidates.values()), 300_727)
         self.assertEqual(len(MAPPING.icons), 11)
+        held = ("NAME_MISSING", "NAME_IS_CATEGORY", "NAME_HAS_ASTERISK", "INVALID_NAME_LENGTH")
+        self.assertEqual(sum(MAPPING.expected_names[kind] for kind in held), 411)
+        self.assertEqual(sum(count for kind, count in MAPPING.expected_names.items() if kind.startswith("JOINED_")), 37_160)
         self.assertEqual(set(MAPPING.expected_candidates), set(MAPPING.icons) - {"other"})
         self.assertFalse(set(MAPPING.excluded) & set(MAPPING.categories))
 
@@ -78,7 +82,9 @@ class ScanTest(unittest.TestCase):
     def test_held_rows(self):
         cases = {
             "MISSING_EXTERNAL_ID": row(" "),
-            "INVALID_NAME_LENGTH": row("H1", 상호명=" "),
+            "NAME_MISSING": row("H1", 상호명=" "),
+            "NAME_IS_CATEGORY": row("H4", "G20905", 상호명="기타의류소매업"),
+            "INVALID_NAME_LENGTH": row("H5", 상호명="가" * 101),
             "INVALID_COORDINATE": row("H2", 경도="37.58", 위도="126.97"),
             "UNSTORABLE_CHARACTER": row("H3", 지번주소="가\0나"),
         }
@@ -89,11 +95,23 @@ class ScanTest(unittest.TestCase):
                 self.assertEqual(len(result.places), 25)
                 self.assertEqual(result.issues, [])
 
-    def test_name_length_counts_code_points(self):
-        self.assertEqual(scan([*base(), row("A", 상호명="🍜" * 100)]).held, [])
-        self.assertEqual(scan([*base(), row("A", 상호명="가" * 101)]).held, [("A", "INVALID_NAME_LENGTH")])
-        # 정규화한 뒤의 길이로 판단한다.
-        self.assertEqual(scan([*base(), row("A", 상호명=unicodedata.normalize("NFD", "각" * 100))]).held, [])
+    def test_names(self):
+        rows = [
+            *base(),
+            row("A", 상호명="업소명없음", 지점명="강남점"),
+            row("B", 상호명="_레드텅서래", 지점명="마을점"),
+            row("C", "R10311", 상호명="＆신안", 지점명="골프연습장"),
+            row("D", 상호명="더치앤빈점(", 지점명="역삼역"),
+        ]
+        counts = {
+            "NAME_MISSING": 1, "JOINED_BRANCH": 1, "JOINED_GOLF_RANGE": 1, "SKIPPED_UNKNOWN_POSITION": 1, "FULL_WIDTH": 1, "LEADING_SYMBOL": 1,
+        }  # fmt: skip
+        result = scan(rows, dataclasses.replace(mapping_for(rows), expected_names={**counts, "NAME_HAS_ASTERISK": 0}))
+        self.assertEqual(result.issues, [])
+        self.assertEqual(result.names, counts)
+        self.assertEqual([p.name for p in result.places[-3:]], ["레드텅서래마을점", "&신안골프연습장", "더치앤빈점("])
+        self.assertEqual(result.review, [("C", "STARTS_WITH_AMPERSAND"), ("D", "UNPAIRED_PARENTHESIS")])
+        self.assertRegex("\n".join(scan(rows, dataclasses.replace(mapping_for(rows), expected_names={"NAME_MISSING": 2})).issues), "NAME_MISSING 행 수가 다르다: 기준 2, 실제 1")
 
     def test_excluded_and_unmapped(self):
         result = scan([*base(), row("A", "I21102"), row("B", "L10203"), row("C", "Z99999"), row("D", "")])
@@ -110,7 +128,7 @@ class ScanTest(unittest.TestCase):
         same = scan([*base(), row("A"), row("A", 지점명="쓰지 않는 값"), row("A")])
         self.assertEqual((len(same.places), same.duplicates, same.held), (26, 2, []))
 
-        for name, other in {"이름": row("A", 상호명="다른"), "업종": row("A", "I20101"), "보류": row("A", 위도="0")}.items():
+        for name, other in {"이름": row("A", 상호명="다른"), "지점명": row("A", 지점명="강남점"), "업종": row("A", "I20101"), "보류": row("A", 위도="0")}.items():
             with self.subTest(name):
                 result = scan([*base(), row("A"), other, row("A")])
                 self.assertEqual(result.held, [("A", "CONFLICTING_DUPLICATE")] * 3)
