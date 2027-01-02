@@ -25,11 +25,32 @@ services:
       timeout: 3s
       retries: 30
 
+  # 관리자 API의 DB 계정. 권한을 주는 마이그레이션보다 먼저 만든다.
+  admin-role:
+    profiles: [admin]
+    image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+    depends_on:
+      db:
+        condition: service_healthy
+    entrypoint: ["sh", "/admin-role.sh"]
+    environment:
+      PGHOST: db
+      PGDATABASE: plasurf
+      PGUSER: postgres
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PLASURF_ADMIN_PASSWORD: &admin_password ${PLASURF_ADMIN_PASSWORD:-${POSTGRES_PASSWORD}}
+    volumes:
+      - ./admin-role.sh:/admin-role.sh:ro
+
   migrate:
     image: flyway/flyway:12.11.0@sha256:d24a5083a9d423bbbd5b8faa49819b6211740efef9c9d4c9d5d6307788952936
     depends_on:
       db:
         condition: service_healthy
+      # admin 프로필을 켰을 때만 기다린다.
+      admin-role:
+        condition: service_completed_successfully
+        required: false
     command: migrate
     environment:
       FLYWAY_URL: jdbc:postgresql://db:5432/plasurf
@@ -123,8 +144,9 @@ services:
     build: ${PLASURF_ADMIN_API_PATH:-../../plasurf-admin-api}
     environment:
       DB_R2DBC_URL: r2dbc:postgresql://db:5432/plasurf
-      DB_USERNAME: postgres
-      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      # 운영과 같은 제한 계정. 비밀번호 키가 없는 기존 .env에서는 POSTGRES_PASSWORD 값을 쓴다.
+      DB_USERNAME: plasurf_admin
+      DB_PASSWORD: *admin_password
       # 필수 값(:?)으로 두면 키가 없는 .env에서는 db·member를 포함한 모든 Compose 명령이 멈춘다.
       # 비워 두면 admin-api만 시작하지 않고 "32바이트 이상" 오류를 남긴다.
       ADMIN_LOGIN_THROTTLE_HMAC_KEY: ${ADMIN_LOGIN_THROTTLE_HMAC_KEY:-}
@@ -146,7 +168,18 @@ services:
     profiles: [web]
     image: node:22-bookworm
     working_dir: /app
-    command: sh -c "corepack enable && pnpm install --frozen-lockfile && pnpm exec next dev --hostname 0.0.0.0"
+    # next dev를 0.0.0.0으로 띄우면 브라우저의 127.0.0.1 접속을 다른 출처로 보고 막아 로딩 화면에서 멈춘다.
+    # 127.0.0.1로 띄우고 컨테이너 밖에서 들어온 연결만 이어 준다.
+    command:
+      - sh
+      - -c
+      - |
+        corepack enable && pnpm install --frozen-lockfile || exit 1
+        node /port-forward.js 3000 3001 &
+        exec pnpm exec next dev --hostname 127.0.0.1 --port 3001
+    environment:
+      # .env에 있을 때만 전달한다. 없으면 웹 저장소의 .env 파일을 따르고, 거기에도 없으면 가짜 데이터를 쓴다.
+      NEXT_PUBLIC_API_BASE_URL:
     volumes:
       - type: bind
         source: ${PLASURF_WEB_PATH:-../../plasurf-web}
@@ -154,6 +187,7 @@ services:
         bind:
           create_host_path: false
       - web_node_modules:/app/node_modules
+      - ./port-forward.js:/port-forward.js:ro
     ports:
       - "127.0.0.1:${WEB_PORT:-3000}:3000"
 
@@ -162,6 +196,10 @@ services:
     image: node:22-bookworm
     working_dir: /app
     command: sh -c "corepack enable && pnpm install --frozen-lockfile && pnpm exec vite --host 0.0.0.0 --port 5173"
+    environment:
+      # .env에 http로 적으면 관리자 API에 연결한다. 없으면 가짜 데이터를 쓴다.
+      VITE_API_MODE:
+      VITE_API_PROXY_TARGET: http://admin-api:8080
     volumes:
       - type: bind
         source: ${PLASURF_ADMIN_WEB_PATH:-../../plasurf-admin-web}
