@@ -46,6 +46,7 @@
 - `media`와 `place_photo_uploads`의 `error_code`는 `UNSUPPORTED_TYPE`, `TOO_LARGE`, `PROCESSING_FAILED`만 허용한다. `FAILED`로 바꿀 때 같은 문장에서 함께 저장한다.
 - V17은 사유가 없는 기존 실패 행을 `PROCESSING_FAILED`로 채운다. `place_photo_uploads`에 다른 값이 있으면 실패하므로 교정한 뒤 적용한다.
 - 동의 문서 등록 Job은 `plasurf_consent`로 접속한다. `consent_document_versions` 조회와 추가만 할 수 있다. 다른 서비스 역할처럼 환경에서 준비하고, 나중에 준비했다면 Flyway `migrate`를 다시 실행한다.
+- 상권정보 첫 적재 Job은 `plasurf_import`로 접속한다. 장소, 대표 카테고리 연결, 외부 ID, 업종 매핑은 조회와 추가만, 카테고리는 조회만 할 수 있다.
 - 이미지 처리기는 `plasurf_media`로 접속한다. `media`와 `place_photo_uploads` 조회와 수정, `media_deletion_jobs` 추가만 할 수 있다.
 
 ## 현재 위치 동의

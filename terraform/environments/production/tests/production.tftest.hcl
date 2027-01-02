@@ -34,7 +34,7 @@ variables {
 run "defaults_off" {
   command = plan
   assert {
-    condition     = length(google_secret_manager_secret.app) == 0 && length(google_secret_manager_secret_version.generated) == 0 && length(google_cloud_run_v2_service.api) == 0 && length(google_cloud_run_v2_job.migrate) == 0 && length(google_cloud_run_v2_job.consent) == 0 && length(google_cloud_run_v2_job.first_owner) == 0 && length(google_iam_workload_identity_pool.github) == 0 && length(google_service_account.image_push) == 0 && length(google_storage_bucket.audit) == 0 && length(google_storage_bucket.evidence) == 0 && length(google_project_iam_custom_role.blob_signer) == 0 && length(google_cloud_run_v2_job.worker) == 0 && length(google_cloud_scheduler_job.worker) == 0
+    condition     = length(google_secret_manager_secret.app) == 0 && length(google_secret_manager_secret_version.generated) == 0 && length(google_cloud_run_v2_service.api) == 0 && length(google_cloud_run_v2_job.migrate) == 0 && length(google_cloud_run_v2_job.consent) == 0 && length(google_cloud_run_v2_job.first_owner) == 0 && length(google_iam_workload_identity_pool.github) == 0 && length(google_service_account.image_push) == 0 && length(google_storage_bucket.audit) == 0 && length(google_storage_bucket.evidence) == 0 && length(google_storage_bucket.imports) == 0 && length(google_cloud_run_v2_job.place_import) == 0 && length(google_project_iam_custom_role.blob_signer) == 0 && length(google_cloud_run_v2_job.worker) == 0 && length(google_cloud_scheduler_job.worker) == 0
     error_message = "기본값에서 생성됨"
   }
   assert {
@@ -430,6 +430,100 @@ run "reject_shared_legal_name" {
     media_bucket_name   = "same"
   }
   expect_failures = [var.legal_bucket_name]
+}
+
+run "imports_bucket_only" {
+  command = plan
+  variables {
+    enable_imports_bucket  = true
+    imports_bucket_name    = "imports-x"
+    place_import_operators = ["user:op@example.com"]
+  }
+  assert {
+    condition     = google_storage_bucket.imports[0].soft_delete_policy[0].retention_duration_seconds == 604800 && google_storage_bucket.imports[0].public_access_prevention == "enforced" && google_storage_bucket.imports[0].uniform_bucket_level_access && length(google_storage_bucket.imports[0].lifecycle_rule) == 0
+    error_message = "버킷 공개 차단 또는 보관 설정"
+  }
+  assert {
+    condition     = join(",", keys(google_storage_bucket_iam_member.imports_operator)) == "user:op@example.com roles/storage.objectCreator,user:op@example.com roles/storage.objectViewer" && length(google_cloud_run_v2_job.place_import) == 0 && length(google_cloud_run_v2_job_iam_member.place_import_operator) == 0
+    error_message = "운영자 권한"
+  }
+}
+
+run "place_import_job" {
+  command = plan
+  variables {
+    enable_database         = true
+    enable_imports_bucket   = true
+    imports_bucket_name     = "imports-x"
+    enable_place_import_job = true
+    place_import_image      = "r/place-import@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    place_import_operators  = ["user:op@example.com"]
+  }
+  assert {
+    condition     = { for e in google_cloud_run_v2_job.place_import[0].template[0].template[0].containers[0].env : e.name => length(e.value_source) > 0 ? "${e.value_source[0].secret_key_ref[0].secret}:${e.value_source[0].secret_key_ref[0].version}" : e.value if e.name != "DB_URL" } == { DB_PASSWORD = "plasurf-db-password-import:1", DB_USERNAME = "plasurf_import", IMAGE_DIGEST = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", IMPORTS_BUCKET = "imports-x", TARGET_ENVIRONMENT = "production" }
+    error_message = "적재 Job 환경 변수"
+  }
+  assert {
+    condition     = google_cloud_run_v2_job.place_import[0].template[0].template[0].max_retries == 0 && join(",", keys(google_secret_manager_secret_iam_member.reader)) == "db-password-import place_import" && join(",", keys(google_cloud_run_v2_job_iam_member.place_import_operator)) == "user:op@example.com roles/run.jobsExecutorWithOverrides,user:op@example.com roles/run.viewer"
+    error_message = "재시도, 비밀값 또는 실행 권한"
+  }
+  # 이 배포본의 폴더만 읽고, 결과 폴더에만 새로 만든다.
+  assert {
+    condition     = google_storage_bucket_iam_member.place_import_read[0].role == "roles/storage.objectViewer" && google_storage_bucket_iam_member.place_import_read[0].condition[0].expression == "resource.name.startsWith(\"projects/_/buckets/imports-x/objects/semas/20260930/\")" && google_storage_bucket_iam_member.place_import_create_runs[0].role == "roles/storage.objectCreator" && google_storage_bucket_iam_member.place_import_create_runs[0].condition[0].expression == "resource.name.startsWith(\"projects/_/buckets/imports-x/objects/semas/20260930/runs/\")"
+    error_message = "버킷 경로별 권한"
+  }
+}
+
+run "reject_place_import_image_tag" {
+  command = plan
+  variables {
+    enable_database         = true
+    enable_imports_bucket   = true
+    imports_bucket_name     = "imports-x"
+    enable_place_import_job = true
+    place_import_image      = "r/place-import:1"
+  }
+  expect_failures = [var.place_import_image]
+}
+
+run "reject_place_import_without_bucket" {
+  command = plan
+  variables {
+    enable_database         = true
+    enable_place_import_job = true
+    place_import_image      = "r/place-import@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  }
+  expect_failures = [var.enable_place_import_job]
+}
+
+run "reject_place_import_without_db" {
+  command = plan
+  variables {
+    enable_imports_bucket   = true
+    imports_bucket_name     = "imports-x"
+    enable_place_import_job = true
+    place_import_image      = "r/place-import@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  }
+  expect_failures = [var.enable_place_import_job]
+}
+
+run "reject_shared_imports_bucket" {
+  command = plan
+  variables {
+    enable_legal_bucket   = true
+    legal_bucket_name     = "same"
+    enable_imports_bucket = true
+    imports_bucket_name   = "same"
+  }
+  expect_failures = [var.imports_bucket_name]
+}
+
+run "reject_public_import_operator" {
+  command = plan
+  variables {
+    place_import_operators = ["allUsers"]
+  }
+  expect_failures = [var.place_import_operators]
 }
 
 run "consent_job" {
@@ -1285,7 +1379,7 @@ run "generated_secrets" {
     secret_generations = { "db-password-member" = 2 }
   }
   assert {
-    condition     = join(",", keys(google_secret_manager_secret_version.generated)) == "admin-login-throttle-hmac-key,admin-password-reset-hmac-key,db-password-admin,db-password-consent,db-password-media,db-password-member,db-password-migrate,db-password-worker,member-access-token-signing-key,member-email-code-hmac-key,member-login-throttle-hmac-key,member-password-reset-hmac-key"
+    condition     = join(",", keys(google_secret_manager_secret_version.generated)) == "admin-login-throttle-hmac-key,admin-password-reset-hmac-key,db-password-admin,db-password-consent,db-password-import,db-password-media,db-password-member,db-password-migrate,db-password-worker,member-access-token-signing-key,member-email-code-hmac-key,member-login-throttle-hmac-key,member-password-reset-hmac-key"
     error_message = "자동으로 만드는 비밀값 목록"
   }
   assert {
@@ -1350,10 +1444,18 @@ run "full" {
     oauth_google_client_id     = "gid"
     oauth_naver_client_id      = "nid"
     secret_versions            = { "db-password-member" = "3" }
+    enable_imports_bucket      = true
+    imports_bucket_name        = "imports-x"
+    enable_place_import_job    = true
+    place_import_image         = "r/place-import@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     enable_audit_bucket        = true
     audit_bucket_name          = "audit-x"
     enable_worker_audit_job    = true
     worker_image               = "worker:1"
+  }
+  assert {
+    condition     = one([for e in google_cloud_run_v2_job.place_import[0].template[0].template[0].containers[0].env : e.value if e.name == "DB_URL"]) == "postgresql://10.0.0.3:5432/plasurf?sslmode=require"
+    error_message = "적재 Job DB 주소"
   }
   assert {
     condition     = jsonencode({ for e in google_cloud_run_v2_job.worker["audit"].template[0].template[0].containers[0].env : e.name => length(e.value_source) > 0 ? "${e.value_source[0].secret_key_ref[0].secret}:${e.value_source[0].secret_key_ref[0].version}" : e.value }) == jsonencode({ AUDIT_BUCKET = "audit-x", DB_PASSWORD = "plasurf-db-password-worker:1", DB_URL = "postgresql://10.0.0.3:5432/plasurf?sslmode=require", DB_USERNAME = "plasurf_worker", PLASURF_METRICS_ENABLED = "true", PLASURF_METRICS_LOCATION = "asia-northeast3", PLASURF_METRICS_PROJECT_ID = "test-project" })

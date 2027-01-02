@@ -83,6 +83,14 @@ BEGIN
         GRANT SELECT, INSERT ON consent_document_versions TO plasurf_consent;
     END IF;
 
+    -- 상권정보 첫 적재 Job 전용 계정. 장소를 추가만 하고 기존 행을 바꾸거나 지울 수 없다. 카테고리는 읽기만 한다.
+    IF to_regclass('place_category_mappings') IS NOT NULL AND to_regrole('plasurf_import') IS NOT NULL THEN
+        GRANT SELECT, INSERT ON
+            places, place_category_assignments, place_external_ids, place_category_mappings
+        TO plasurf_import;
+        GRANT SELECT ON place_categories TO plasurf_import;
+    END IF;
+
     -- 이미지 처리기. 변환 결과를 반영하고 파일 삭제 작업을 등록만 한다. 회원 이미지와 장소 사진 업로드 외의 자료는 읽을 수 없다.
     IF to_regclass('media_deletion_jobs') IS NOT NULL AND to_regrole('plasurf_media') IS NOT NULL THEN
         GRANT SELECT, UPDATE ON media, place_photo_uploads TO plasurf_media;

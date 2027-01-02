@@ -25,6 +25,8 @@ enable_admin_load_balancer       = false
 enable_admin_dns_record          = false
 enable_legal_bucket              = false
 enable_consent_job               = false
+enable_imports_bucket            = false
+enable_place_import_job          = false
 enable_audit_bucket              = false
 enable_worker_audit_job          = false
 enable_worker_media_job          = false
@@ -45,14 +47,21 @@ enable_evidence_bucket       = false
 # admin_api_image       = "asia-northeast3-docker.pkg.dev/PROJECT_ID/plasurf-images/admin-api:TAG"
 # consent_image         = "asia-northeast3-docker.pkg.dev/PROJECT_ID/plasurf-images/consent:TAG"
 # worker_image          = "asia-northeast3-docker.pkg.dev/PROJECT_ID/plasurf-images/worker:TAG"
+# 상권정보 적재 이미지는 digest로 지정한다.
+# place_import_image    = "asia-northeast3-docker.pkg.dev/PROJECT_ID/plasurf-images/place-import@sha256:DIGEST"
 # uploads_bucket_name   = "GLOBALLY_UNIQUE_UPLOADS_BUCKET"
 # media_bucket_name     = "GLOBALLY_UNIQUE_MEDIA_BUCKET"
 # legal_bucket_name     = "GLOBALLY_UNIQUE_LEGAL_BUCKET"
+# imports_bucket_name   = "GLOBALLY_UNIQUE_IMPORTS_BUCKET"
 # audit_bucket_name     = "GLOBALLY_UNIQUE_AUDIT_BUCKET"
 # evidence_bucket_name  = "GLOBALLY_UNIQUE_EVIDENCE_BUCKET"
 
 # 동의 문서 등록 Job을 실행할 운영자
 # consent_job_operators = ["user:OPERATOR_EMAIL"]
+
+# 상권정보를 올리고 적재 Job을 실행할 운영자
+# place_import_operators = ["user:OPERATOR_EMAIL"]
+
 enable_alerts       = false
 enable_budget_alert = false
 

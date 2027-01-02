@@ -68,7 +68,7 @@ for _ in $(seq 60); do
   if docker exec "$DB" pg_isready -q -h 127.0.0.1 -U postgres -d plasurf; then break; fi
   sleep 1
 done
-# 운영 README의 DB 역할과 같다. plasurf_admin, plasurf_worker, plasurf_consent, plasurf_media는 필요한 검사에서 만든다.
+# 운영 README의 DB 역할과 같다. plasurf_admin, plasurf_worker, plasurf_consent, plasurf_import, plasurf_media는 필요한 검사에서 만든다.
 sql <<'SQL'
 CREATE ROLE plasurf_migrate LOGIN PASSWORD 'test-only';
 CREATE ROLE plasurf_member LOGIN;

@@ -1,4 +1,4 @@
-# PR과 main에서 실행하는 검사. main에서는 검사를 통과하면 마이그레이션과 worker 이미지를 올린다. 배포는 하지 않는다.
+# PR과 main에서 실행하는 검사. main에서는 검사를 통과하면 마이그레이션, worker와 장소 적재 이미지를 올린다. 배포는 하지 않는다.
 # 파일 이름을 바꾸면 terraform/environments/production/github.tf의 허용 목록도 바꾼다.
 name: CI
 
@@ -88,11 +88,21 @@ jobs:
           persist-credentials: false
       - run: jobs/worker/tests/run.sh
 
+  place-import:
+    name: 장소 적재 검사
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - run: jobs/place-import/tests/run.sh
+
   images:
     name: 이미지 업로드
     # GCP 연결을 준비한 뒤 저장소 변수 GCP_IMAGE_PUSH를 true로 두면 실행한다.
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.GCP_IMAGE_PUSH == 'true'
-    needs: [terraform, migrations, consent, worker]
+    needs: [terraform, migrations, consent, worker, place-import]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -123,5 +133,8 @@ jobs:
         env:
           REPOSITORY: ${{ secrets.GCP_IMAGE_REPOSITORY }}
       - run: .github/scripts/push-image.sh "$REPOSITORY/worker" jobs/worker jobs/worker/Dockerfile jobs/worker/requirements.txt ':(glob)jobs/worker/*.py'
+        env:
+          REPOSITORY: ${{ secrets.GCP_IMAGE_REPOSITORY }}
+      - run: .github/scripts/push-image.sh "$REPOSITORY/place-import" jobs/place-import jobs/place-import/Dockerfile jobs/place-import/requirements.txt jobs/place-import/mapping.json ':(glob)jobs/place-import/*.py'
         env:
           REPOSITORY: ${{ secrets.GCP_IMAGE_REPOSITORY }}
