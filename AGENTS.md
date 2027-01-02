@@ -16,6 +16,7 @@ Plasurf의 GCP 인프라(Terraform), PostgreSQL 스키마(Flyway), 운영 Job을
 | DB 계정과 권한 | `migrations/sql/afterMigrate__zz_service_role_grants.sql` | `infrastructure/postgresql.md` |
 | 동의 문서 등록 | [jobs/consent/README.md](jobs/consent/README.md) | `infrastructure/operations.md` |
 | 주기 작업 | [jobs/worker/README.md](jobs/worker/README.md) | `infrastructure/operations.md`, `design/data-lifecycle.md` |
+| 상권정보 첫 적재 | [jobs/place-import/README.md](jobs/place-import/README.md) | `design/place-import/semas.md` |
 | 로컬 실행 | [README.md](README.md#로컬-compose) | |
 
 ## 검사
@@ -28,6 +29,7 @@ Plasurf의 GCP 인프라(Terraform), PostgreSQL 스키마(Flyway), 운영 Job을
 | `migrations/` | `migrations/tests/run.sh` |
 | `jobs/consent/` | [CLI 단위 테스트](jobs/consent/README.md#테스트와-의존성) |
 | `jobs/worker/` | `jobs/worker/tests/run.sh` |
+| `jobs/place-import/` | `jobs/place-import/tests/run.sh` |
 | `local/` | `docker compose config`를 `.env.example`로 실행 |
 
 동작을 바꾸면 그 동작을 확인하는 검사도 추가한다.

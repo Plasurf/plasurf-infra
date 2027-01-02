@@ -258,6 +258,52 @@ variable "consent_job_operators" {
   }
 }
 
+variable "enable_imports_bucket" {
+  description = "외부 장소 데이터의 원본과 적재 결과를 두는 버킷 생성 여부"
+  type        = bool
+  default     = false
+}
+
+variable "imports_bucket_name" {
+  description = "외부 장소 데이터 버킷 이름. 전역 고유 이름이어야 한다."
+  type        = string
+  default     = ""
+  validation {
+    condition     = !var.enable_imports_bucket || (trimspace(var.imports_bucket_name) != "" && !contains([var.uploads_bucket_name, var.media_bucket_name, var.legal_bucket_name, var.audit_bucket_name, var.evidence_bucket_name], var.imports_bucket_name))
+    error_message = "imports 버킷을 활성화하려면 다른 버킷과 겹치지 않는 imports_bucket_name이 필요합니다."
+  }
+}
+
+variable "enable_place_import_job" {
+  description = "상권정보 첫 적재 Cloud Run Job 생성 여부. 마이그레이션 뒤에 켜고 적재가 끝나면 끈다."
+  type        = bool
+  default     = false
+  validation {
+    condition     = !var.enable_place_import_job || (var.enable_database && var.enable_imports_bucket)
+    error_message = "상권정보 적재 Job을 활성화하려면 enable_database와 enable_imports_bucket이 필요합니다."
+  }
+}
+
+variable "place_import_image" {
+  description = "jobs/place-import/Dockerfile로 빌드한 이미지 URI. preview와 apply가 같은 이미지인지 확인하므로 digest로 지정한다."
+  type        = string
+  default     = ""
+  validation {
+    condition     = !var.enable_place_import_job || can(regex("^[^@\\s]+@sha256:[0-9a-f]{64}$", var.place_import_image))
+    error_message = "상권정보 적재 Job을 활성화하려면 place_import_image를 IMAGE@sha256:... 형식으로 지정하세요."
+  }
+}
+
+variable "place_import_operators" {
+  description = "상권정보 입력을 올리고 적재 Job을 실행할 운영자. user:, group:, serviceAccount: 형식으로 지정한다."
+  type        = set(string)
+  default     = []
+  validation {
+    condition     = alltrue([for member in var.place_import_operators : can(regex("^(user|group|serviceAccount):[^@\\s]+@[^@\\s]+$", member))])
+    error_message = "운영자는 user:, group:, serviceAccount:로 시작하는 이메일이어야 합니다."
+  }
+}
+
 variable "enable_evidence_bucket" {
   description = "신고 증빙 사진 버킷 생성 여부. 켜면 회원 API가 사본을 만들기 시작하므로 지우는 작업을 먼저 켠다."
   type        = bool

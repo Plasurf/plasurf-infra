@@ -11,6 +11,7 @@ migrations/                PostgreSQL 스키마 변경 이력
 local/                     로컬 Compose와 환경 변수 예시
 jobs/
   consent/                  동의 문서 등록 CLI
+  place-import/             상권정보 첫 적재 CLI
   worker/                   공통 워커 이미지와 작업별 실행 코드
   shared/                   여러 Job에서 공유하는 코드
 ```
@@ -33,7 +34,7 @@ DB는 Cloud SQL for PostgreSQL 18을 기준으로 하며 로컬 개발도 Postgr
 
 ## 검사
 
-PR을 올리거나 main에 병합하면 GitHub Actions가 아래 검사를 실행한다. 검사는 GCP에 접속하지 않으며 배포도 하지 않는다. main에서는 검사를 통과한 뒤 [마이그레이션과 worker 이미지를 올린다](terraform/environments/production/README.md#github-actions-이미지-업로드). 로컬에서는 저장소 루트에서 실행한다. 마이그레이션과 worker 검사에는 Docker가 필요하고, 다른 저장소는 필요 없다.
+PR을 올리거나 main에 병합하면 GitHub Actions가 아래 검사를 실행한다. 검사는 GCP에 접속하지 않으며 배포도 하지 않는다. main에서는 검사를 통과한 뒤 [마이그레이션, worker와 장소 적재 이미지를 올린다](terraform/environments/production/README.md#github-actions-이미지-업로드). 로컬에서는 저장소 루트에서 실행한다. 마이그레이션, worker와 장소 적재 검사에는 Docker가 필요하고, 다른 저장소는 필요 없다.
 
 ```sh
 # Terraform 형식, 문법, 활성화 조합과 권한 범위
@@ -47,6 +48,9 @@ migrations/tests/run.sh
 
 # 주기 작업의 전송과 재시도. 임시 PostgreSQL과 가짜 저장소를 사용한다.
 jobs/worker/tests/run.sh
+
+# 상권정보 적재의 행 판정, 권한과 재실행
+jobs/place-import/tests/run.sh
 ```
 
 이미 운영 상태 버킷으로 초기화한 폴더에서는 `init`을 다시 실행하지 않는다. 동의 문서 등록 CLI의 테스트는 [CLI 안내](jobs/consent/README.md#테스트와-의존성)를 따른다.

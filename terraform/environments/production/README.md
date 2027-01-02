@@ -1,6 +1,6 @@
 # 운영 Terraform 구성
 
-서울 리전의 VPC와 서브넷, Artifact Registry, 선택적인 Cloud SQL·웹·회원 API·관리자 API·migrate Job·동의 문서 등록 Job·주기 작업 Job·media-processor를 정의한다. 실제 GCP에는 선택 기능을 모두 끈 공통 리소스만 적용했다.
+서울 리전의 VPC와 서브넷, Artifact Registry, 선택적인 Cloud SQL·웹·회원 API·관리자 API·migrate Job·동의 문서 등록 Job·상권정보 첫 적재 Job·주기 작업 Job·media-processor를 정의한다. 실제 GCP에는 선택 기능을 모두 끈 공통 리소스만 적용했다.
 
 ## 파일
 
@@ -16,6 +16,7 @@
 - `api.tf`: 회원 API Cloud Run 서비스
 - `legal.tf`: 동의 문서 원문 버킷과 회원 API의 읽기 권한
 - `consent.tf`: 동의 문서 등록 Job과 운영자의 실행 권한
+- `place_import.tf`: 외부 장소 데이터 버킷, 상권정보 첫 적재 Job과 운영자의 권한
 - `audit.tf`: 감사 이벤트 보관 버킷과 운영자의 읽기 권한
 - `worker.tf`: 주기 작업 Job과 실행 일정
 - `admin_api.tf`: 관리자 API Cloud Run 서비스와 관리자 링크 토큰의 로그 제외
@@ -98,7 +99,7 @@ DB를 바꿀 때마다 아래 순서로 실행한다.
 
 직접 등록할 비밀값과 DB 역할이 있어야 Job과 서비스가 동작하므로 나눠 적용한다.
 
-1. `enable_database = true`로 Cloud SQL과 비밀값 항목을 만든다. 내부에서만 쓰는 12개(`db-password-*`, 토큰 서명 키, 이메일 코드·로그인 제한·비밀번호 재설정 HMAC 키)는 무작위 값까지 등록된다.
+1. `enable_database = true`로 Cloud SQL과 비밀값 항목을 만든다. 내부에서만 쓰는 13개(`db-password-*`, 토큰 서명 키, 이메일 코드·로그인 제한·비밀번호 재설정 HMAC 키)는 무작위 값까지 등록된다.
 2. 나머지 항목은 필요할 때 첫 버전을 직접 등록한다. 소셜 로그인 비밀은 해당 클라이언트 ID를 입력할 때만 필요하다. 네이버는 [네이버 로그인](#네이버-로그인)을 따른다. `member-storage-hmac-*`와 `admin-storage-hmac-*`는 [사진 서명](#사진-서명), `admin-sgis-consumer-*`는 [SGIS 연결](#sgis-연결)을 켜기 전에 등록한다. `member-resend-api-key`는 [회원 메일 발송](#회원-메일-발송), `admin-resend-api-key`는 [관리자 메일 발송](#관리자-메일-발송)을 켜기 전에, `admin-first-owner-email`은 [최초 OWNER 발급](#최초-owner-발급) 전에 등록한다.
 3. DB의 `postgres` 계정으로 접속해 역할을 만든다. 비밀번호는 Secret Manager의 `plasurf-db-password-*`에 등록된 값을 사용한다. Cloud SQL API나 콘솔에서 만든 사용자는 `cloudsqlsuperuser` 권한을 받으므로 SQL로 만든다.
 
@@ -107,6 +108,7 @@ DB를 바꿀 때마다 아래 순서로 실행한다.
    CREATE ROLE plasurf_member LOGIN PASSWORD 'MEMBER_PASSWORD';
    CREATE ROLE plasurf_admin LOGIN PASSWORD 'ADMIN_PASSWORD';
    CREATE ROLE plasurf_consent LOGIN PASSWORD 'CONSENT_PASSWORD';
+   CREATE ROLE plasurf_import LOGIN PASSWORD 'IMPORT_PASSWORD';
    CREATE ROLE plasurf_media LOGIN PASSWORD 'MEDIA_PASSWORD';
    CREATE ROLE plasurf_worker LOGIN PASSWORD 'WORKER_PASSWORD';
    GRANT plasurf_migrate TO postgres;
@@ -260,6 +262,41 @@ Terraform이 만든 값은 두 단계로 바꾼다. 새 값을 만드는 것만�
 
 입력 기준은 [CLI 안내](../../../jobs/consent/README.md)를 따른다. 버킷에 원문을 올리는 권한과 로그를 읽는 권한(`roles/logging.viewer`)은 이 구성에서 부여하지 않는다. 실행 권한이 있으면 환경 변수도 바꿔 실행할 수 있어 `plasurf_consent` 비밀번호가 외부로 나갈 수 있으므로, 지정된 운영자에게만 준다.
 
+## 상권정보 첫 적재
+
+서울 상가정보 약 30만 곳을 공용 장소로 등록한다. 등록한 장소를 되돌리는 기능은 없으므로 `preview` 결과를 검토한 뒤 `apply`를 실행한다. 처리 기준과 결과 파일의 내용은 [CLI 안내](../../../jobs/place-import/README.md)에 있다.
+
+1. DB에 `plasurf_import` 역할을 만들고 마이그레이션을 실행한다. 역할을 나중에 만들었다면 migrate Job을 다시 실행해야 권한이 부여된다.
+2. `imports_bucket_name`과 `place_import_operators`를 지정하고 `enable_imports_bucket = true`로 적용한다.
+3. 운영자 PC에서 [`prepare`](../../../jobs/place-import/README.md#사용법)로 폴더를 만들어 버킷에 올린다. 운영자는 이미 올린 파일을 바꾸거나 지울 수 없으므로, 잘못 올렸으면 버킷 관리자가 지운 뒤 다시 올린다.
+
+   ```sh
+   gcloud storage cp --recursive --no-clobber semas-upload/semas gs://IMPORTS_BUCKET/
+   ```
+
+4. CI 결과 요약의 digest를 `place_import_image`에 `.../place-import@sha256:...` 형식으로 지정하고 `enable_place_import_job = true`로 적용한다.
+5. `SUPERADMIN`이 관리자 화면에서 [초기 카테고리 11개](../../../../plasurf-docs/design/place-import/semas.md#초기-카테고리와-기본-아이콘)를 등록한다. 운영자는 반영 결과를 확인할 때까지 카테고리 편집을 중단한다고 알린다.
+6. `preview`를 실행하고 결과 파일의 건수와 보류 사유를 검토한다. 실행 ID는 Job 로그의 첫 줄에 있다.
+
+   ```sh
+   gcloud run jobs execute plasurf-place-import --region asia-northeast3 --wait --args=preview
+   ```
+
+   ```sh
+   gcloud storage cat gs://IMPORTS_BUCKET/semas/20260930/runs/RUN_ID/result.json
+   ```
+
+7. 검토한 `preview`의 실행 ID로 `apply`를 실행한다. 실패하면 원인을 해결하고 같은 명령을 다시 실행한다. 이미지나 입력이 바뀌었으면 새 `preview`부터 한다.
+
+   ```sh
+   gcloud run jobs execute plasurf-place-import --region asia-northeast3 --wait --args=apply,--preview,RUN_ID
+   ```
+
+8. 카테고리별로 몇 곳을 골라 이름, 주소, 지도 위치와 층을 화면에서 확인한 뒤 카테고리 편집을 재개한다.
+9. `enable_place_import_job = false`로 Job을 지운다. 버킷은 다음 분기 데이터와 비교할 때까지 남긴다. 이어서 [SGIS 행정구역 조회](#sgis-행정구역-조회)를 시험한다.
+
+Job은 이 배포본의 폴더만 읽고 `runs/`에 새 파일만 만들 수 있다. 실행 권한이 있으면 환경 변수도 바꿔 실행할 수 있어 `plasurf_import` 비밀번호가 외부로 나갈 수 있으므로 지정된 운영자에게만 준다. 로그를 읽는 권한(`roles/logging.viewer`)은 이 구성에서 부여하지 않는다.
+
 ## 감사 이벤트 전송
 
 `plasurf-worker-audit` Job이 15분마다 `audit_outbox`의 감사 이벤트를 `audit` 버킷에 보낸다. 동작은 [worker 안내](../../../jobs/worker/README.md#감사-이벤트-전송)에 있다.
@@ -358,7 +395,7 @@ Terraform이 만든 값은 두 단계로 바꾼다. 새 값을 만드는 것만�
 ## 현재 범위와 미완료 사항
 
 - 모든 선택적 서비스는 기본적으로 꺼져 있다. 기본 구성은 API 활성화, VPC·서브넷, Artifact Registry를 포함하며 적용 시 리소스가 생긴다.
-- 이미지 저장소 `plasurf-images`는 이 구성에서만 관리한다. 30일이 지난 이미지는 정리하고 이미지별 최근 10개는 남긴다. 이 저장소의 CI는 마이그레이션과 worker 이미지만 올리고 앱 이미지는 각 앱 저장소에서 올린다. 배포에는 검증된 이미지 digest를 사용한다.
+- 이미지 저장소 `plasurf-images`는 이 구성에서만 관리한다. 30일이 지난 이미지는 정리하고 이미지별 최근 10개는 남긴다. 이 저장소의 CI는 마이그레이션, worker와 장소 적재 이미지만 올리고 앱 이미지는 각 앱 저장소에서 올린다. 배포에는 검증된 이미지 digest를 사용한다.
 - 웹 이미지는 입력값이며 실제 빌드·레지스트리 업로드는 별도다. 회원 웹 로드밸런서는 별도 플래그로 켠다. DNS A 레코드를 출력 IP로 설정해야 관리형 인증서가 발급된다. URL map은 회원 웹과 선택적인 회원 API를 도메인으로 나눈다.
 - 공개 서비스에는 `allUsers` 권한을 주지 않는다. 조직 정책(`iam.allowedPolicyMemberDomains`)이 조직 밖 주체에 권한을 주는 것을 막기 때문이다. 대신 로드밸런서에 도메인을 연결할 때 서비스의 호출 권한 검사를 끈다(`invoker_iam_disabled`). ingress 제한은 그대로여서 로드밸런서와 내부 요청만 들어온다. 실제 GCP에서는 아직 확인하지 않았다.
 - **관리자 도메인은 아직 공개하지 않는다.** 관리자 웹은 `VITE_API_MODE=http`로 빌드하면 실제 API를 사용하지만, 기본값은 mock이고 이미지를 만드는 Dockerfile이 아직 없다. `enable_admin_load_balancer`를 켜면 `admin.plasurf.com/api/*`는 관리자 API로, 나머지는 관리자 웹으로 보낸다. 관리자 웹의 `/invitation`과 `/password-reset/confirm` 응답에는 웹 이미지에서 `Referrer-Policy: no-referrer`를 적용해야 한다.

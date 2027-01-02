@@ -7,6 +7,7 @@ locals {
     "db-password-member"              = ["api"]
     "db-password-admin"               = ["admin_api", "first_owner"]
     "db-password-consent"             = ["consent"]
+    "db-password-import"              = ["place_import"]
     "db-password-media"               = ["media"]
     "db-password-worker"              = ["worker_audit", "worker_expire", "worker_media", "worker_metrics", "worker_purge", "worker_sgis"]
     "member-access-token-signing-key" = ["api"]
@@ -35,6 +36,7 @@ locals {
     "db-password-member",
     "db-password-admin",
     "db-password-consent",
+    "db-password-import",
     "db-password-media",
     "db-password-worker",
     "member-access-token-signing-key",
@@ -50,6 +52,7 @@ locals {
     var.enable_api ? { api = google_service_account.api[0].member } : {},
     var.enable_admin_api ? { admin_api = google_service_account.admin_api[0].member } : {},
     var.enable_consent_job ? { consent = google_service_account.consent[0].member } : {},
+    var.enable_place_import_job ? { place_import = google_service_account.place_import[0].member } : {},
     var.enable_media_processor ? { media = google_service_account.media_runtime[0].member } : {},
     var.enable_first_owner_job ? { first_owner = google_service_account.first_owner[0].member } : {},
     { for task, account in google_service_account.worker : "worker_${task}" => account.member },
@@ -59,6 +62,7 @@ locals {
     var.enable_api ? ["api"] : [],
     var.enable_admin_api ? ["admin_api"] : [],
     var.enable_consent_job ? ["consent"] : [],
+    var.enable_place_import_job ? ["place_import"] : [],
     var.enable_media_processor ? ["media"] : [],
     var.enable_first_owner_job ? ["first_owner"] : [],
     [for task in keys(local.workers) : "worker_${task}"],
