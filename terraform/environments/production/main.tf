@@ -1,5 +1,5 @@
 locals {
-  apis = toset([
+  apis = setunion(var.enable_budget_alert ? ["billingbudgets.googleapis.com"] : [], [
     "artifactregistry.googleapis.com",
     "cloudscheduler.googleapis.com",
     "compute.googleapis.com",

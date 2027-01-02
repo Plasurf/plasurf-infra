@@ -24,6 +24,7 @@
 - `storage_signer.tf`: 회원 API와 관리자 API의 사진 서명 URL 전용 계정과 버킷 권한
 - `media.tf`: 이미지 처리기의 내부 Cloud Run 서비스, 사진 버킷, Storage 알림과 인증된 Pub/Sub 푸시
 - `metrics.tf`: 회원 API, 관리자 API, 이미지 처리기와 주기 작업의 앱 지표 설정과 쓰기 권한
+- `alerts.tf`: 운영 알림 규칙과 수신 이메일, 웹 업타임 체크, 월 비용 예산
 - `variables.tf`, `outputs.tf`: 운영 입력과 주요 결과
 
 ## 실행 전 준비
@@ -339,6 +340,21 @@ Terraform이 만든 값은 두 단계로 바꾼다. 새 값을 만드는 것만�
 
 열람 URL은 전용 계정 `plasurf-evidence-signer`로 서명한다. 관리자 API는 이 계정으로 서명만 할 수 있고 버킷을 직접 읽을 수 없다. 키를 만들거나 등록할 필요는 없다.
 
+## 운영 알림
+
+대상은 `plasurf-docs`의 `infrastructure/operations.md` "알림 기준"을 따른다. 수치는 [alerts.tf](alerts.tf)에 있는 초기값이며 운영하며 조정한다. 알림은 이메일로 받는다.
+
+1. 받을 사람의 이메일을 `production.tfvars`의 `alert_emails`에 넣고 `enable_alerts = true`로 적용한다. DB와 앱을 켠 뒤에 적용한다. 아직 들어오지 않은 지표의 규칙도 함께 만들어지며, 지표가 들어오기 전에는 울리지 않는다.
+2. 주기 작업의 일정을 만들면 작업별 미실행 알림도 생긴다. 실행 기록이 없으면 바로 울리므로 작업을 만든 직후 한 번씩 직접 실행한다. 만료 정리는 25시간, 나머지는 1~3시간 동안 실행이 없을 때 울린다.
+3. 도메인이 실제로 열린 웹을 `uptime_check_targets`에 추가한다. 관리자 웹을 먼저 열면 `["admin"]`, 회원 웹도 열면 `["web", "admin"]`으로 바꾼다.
+4. 예산 알림은 `billing_account_id`와 `project_number`를 넣고 `enable_budget_alert = true`로 적용한다. 적용하는 계정에 결제 계정의 `Billing Account Costs Manager` 역할이 필요하고, 결제 통화가 원화가 아니면 만들 수 없다. 월 7만 원과 10만 원에서 알리며 지출을 막지는 않는다.
+5. 수신을 확인한다. 이메일이 오지 않으면 `alerting-noreply@google.com`이 스팸으로 분류됐는지 본다.
+
+- 지표 이름이 틀려도 적용은 성공하고 알림만 울리지 않는다. 첫 적용 뒤 콘솔의 Metrics Explorer에서 각 규칙의 쿼리에 나오는 지표가 실제로 들어오는지 확인한다.
+- 5xx와 응답 지연은 로드밸런서의 지표를 쓰므로 로드밸런서를 켠 서비스만 본다. 표본으로 집계한 값이라 실제 요청 수와 정확히 같지 않다.
+- 업타임 체크는 API를 점검하지 않는다. 요청이 없는 시간의 API 장애는 바로 알 수 없다.
+- 알림 규칙은 빨라도 2027-09-01부터 유료가 된다. [Cloud Monitoring 요금](https://cloud.google.com/stackdriver/pricing)
+
 ## 현재 범위와 미완료 사항
 
 - 모든 선택적 서비스는 기본적으로 꺼져 있다. 기본 구성은 API 활성화, VPC·서브넷, Artifact Registry를 포함하며 적용 시 리소스가 생긴다.
@@ -351,7 +367,7 @@ Terraform이 만든 값은 두 단계로 바꾼다. 새 값을 만드는 것만�
 - Cloud SQL은 기본 비활성화다. DB 역할은 위 순서의 SQL로 직접 만든다. 최대 연결 50개 중 회원 API가 인스턴스당 6개로 최대 18개, 관리자 API가 인스턴스당 4개로 최대 8개를 사용한다. SQL 마이그레이션은 로컬 PostgreSQL 18.7에서 V24까지 적용을 확인했으며 Cloud SQL에서는 검증 전이다.
 - 이미지 처리기(media-processor)는 기본 비활성화다. 내부 ingress와 인증 필수이며, 1 vCPU·2GiB 인스턴스가 한 번에 한 건을 처리하고 요청은 75초로 제한한다. 업로드 버킷의 CORS는 `PUT`과 `Content-Type`·`x-goog-content-length-range` 헤더만 허용하므로 API가 발급하는 업로드 메서드·헤더와 맞춰야 한다. 실패한 알림은 10~60초 간격으로 다시 보낸다. 명세에 값이 없어 전체 처리 시한 5분에 맞춘 제안값이다. 운영에서 변환을 확인한 뒤 `media` 버킷 권한을 생성과 조회로 줄인다. 데드레터와 알림은 아직 없다.
 - 메일 발송은 회원 API를 `enable_api_email`, 관리자 API를 `enable_admin_email`로 켠다. 회원 메일이 꺼져 있으면 이메일 가입 인증을 완료할 수 없다. 관리자 메일이 꺼져 있으면 초대·비밀번호 재설정 메일은 늘 실패로 기록된다.
-- 회원 API, 관리자 API, 이미지 처리기는 켜면 앱 지표를 60초마다 보낸다. 서비스를 켠 뒤 Cloud Monitoring의 측정항목 탐색기에서 회원 API와 이미지 처리기는 `hikaricp.connections.active`, 관리자 API는 `r2dbc.pool.acquired`가 보이는지 확인한다. `plasurf.mail.sends`는 메일을 한 번 보낸 뒤 확인하며, 관리자 API의 값은 `realm`이 `ADMIN`이다. 앱 로그에 `지표를 보내지 못했다`가 이어지면 `reason`을 확인한다. 권한을 준 직후의 `HTTP_403`은 반영을 기다리면 사라질 수 있다. 알림 규칙과 업타임 체크는 아직 없다.
+- 회원 API, 관리자 API, 이미지 처리기는 켜면 앱 지표를 60초마다 보낸다. 서비스를 켠 뒤 Cloud Monitoring의 측정항목 탐색기에서 회원 API와 이미지 처리기는 `hikaricp.connections.active`, 관리자 API는 `r2dbc.pool.acquired`가 보이는지 확인한다. `plasurf.mail.sends`는 메일을 한 번 보낸 뒤 확인하며, 관리자 API의 값은 `realm`이 `ADMIN`이다. 앱 로그에 `지표를 보내지 못했다`가 이어지면 `reason`을 확인한다. 권한을 준 직후의 `HTTP_403`은 반영을 기다리면 사라질 수 있다. 알림 규칙과 업타임 체크는 [운영 알림](#운영-알림)에서 켠다.
 - 주기 작업은 감사 이벤트 전송, 파일 삭제, 만료 정리, 계정 파기, 작업 적체 집계와 SGIS 행정구역 조회가 있다. SGIS는 가짜 서버로만 확인했다.
 - 서브넷은 자동 격리 경계가 아니다. API와 워커를 추가할 때 서비스 계정·DB 계정·네트워크 송신 정책을 함께 설정한다.
 

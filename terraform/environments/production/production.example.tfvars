@@ -53,6 +53,18 @@ enable_evidence_bucket       = false
 
 # 동의 문서 등록 Job을 실행할 운영자
 # consent_job_operators = ["user:OPERATOR_EMAIL"]
+enable_alerts       = false
+enable_budget_alert = false
+
+# 운영 알림을 받을 이메일. 접두사 없이 주소만 적는다.
+# alert_emails = ["OPERATOR_EMAIL"]
+
+# 도메인이 열린 웹부터 추가한다.
+# uptime_check_targets = ["web", "admin"]
+
+# 예산 알림에 쓰는 결제 계정과 프로젝트 번호
+# billing_account_id = "XXXXXX-XXXXXX-XXXXXX"
+# project_number     = "PROJECT_NUMBER"
 
 # 감사 이벤트를 읽을 운영자
 # audit_bucket_viewers = ["user:OPERATOR_EMAIL"]

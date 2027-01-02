@@ -26,6 +26,15 @@ provider "google" {
   region  = var.region
 }
 
+# 사용자 계정으로 예산을 만들 때는 요청에 쓸 프로젝트를 지정해야 한다.
+provider "google" {
+  alias                 = "billing"
+  project               = var.project_id
+  region                = var.region
+  billing_project       = var.project_id
+  user_project_override = true
+}
+
 provider "google-beta" {
   project = var.project_id
   region  = var.region
