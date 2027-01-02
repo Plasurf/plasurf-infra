@@ -99,12 +99,16 @@ run "api_without_oauth" {
     enable_api      = true
   }
   assert {
-    condition     = join(",", keys(google_secret_manager_secret_iam_member.reader)) == "db-password-member api,member-access-token-signing-key api,member-email-code-hmac-key api,member-login-throttle-hmac-key api,member-oauth-google-secret api,member-oauth-kakao-secret api,member-password-reset-hmac-key api,member-resend-api-key api,member-storage-hmac-access-id api,member-storage-hmac-secret api"
+    condition     = join(",", keys(google_secret_manager_secret_iam_member.reader)) == "db-password-member api,member-access-token-signing-key api,member-email-code-hmac-key api,member-login-throttle-hmac-key api,member-oauth-google-secret api,member-oauth-kakao-secret api,member-oauth-naver-secret api,member-password-reset-hmac-key api,member-resend-api-key api,member-storage-hmac-access-id api,member-storage-hmac-secret api"
     error_message = "api 권한 범위"
   }
   assert {
     condition     = length([for e in google_cloud_run_v2_service.api[0].template[0].containers[0].env : e if length(e.value_source) > 0]) == 5
-    error_message = "소셜 비밀이 연결됨"
+    error_message = "소셜 비밀이나 메일 키가 연결됨"
+  }
+  assert {
+    condition     = { for e in google_cloud_run_v2_service.api[0].template[0].containers[0].env : e.name => e.value if startswith(e.name, "PLASURF_OAUTH_NAVER_") || e.name == "PLASURF_MAIL_SENDER" } == { PLASURF_OAUTH_NAVER_CLIENT_ID = "" }
+    error_message = "꺼진 네이버 로그인 또는 메일 설정"
   }
   assert {
     condition = { for e in google_cloud_run_v2_service.api[0].template[0].containers[0].env : e.name => e.value if startswith(e.name, "PLASURF_METRICS_") } == {
@@ -860,6 +864,12 @@ run "admin_api_without_email" {
   }
 }
 
+run "reject_email_without_api" {
+  command = plan
+  variables { enable_api_email = true }
+  expect_failures = [var.enable_api_email]
+}
+
 run "reject_email_without_admin_api" {
   command = plan
   variables { enable_admin_email = true }
@@ -1169,6 +1179,7 @@ run "full" {
     enable_admin_load_balancer = true
     enable_admin_dns_record    = true
     enable_admin_email         = true
+    enable_api_email           = true
     enable_consent_job         = true
     enable_first_owner_job     = true
     consent_image              = "consent:1"
@@ -1176,6 +1187,7 @@ run "full" {
     enable_legal_bucket        = true
     legal_bucket_name          = "legal-x"
     oauth_google_client_id     = "gid"
+    oauth_naver_client_id      = "nid"
     secret_versions            = { "db-password-member" = "3" }
     enable_audit_bucket        = true
     audit_bucket_name          = "audit-x"
@@ -1195,7 +1207,7 @@ run "full" {
     error_message = "DB 주소"
   }
   assert {
-    condition     = jsonencode({ for e in google_cloud_run_v2_service.api[0].template[0].containers[0].env : e.name => e.value_source[0].secret_key_ref[0].version if length(e.value_source) > 0 }) == jsonencode({ DB_PASSWORD = "3", PLASURF_ACCESS_TOKEN_SIGNING_KEY = "1", PLASURF_EMAIL_CODE_HMAC_KEY = "1", PLASURF_LOGIN_THROTTLE_HMAC_KEY = "1", PLASURF_OAUTH_GOOGLE_CLIENT_SECRET = "1", PLASURF_PASSWORD_RESET_HMAC_KEY = "1" })
+    condition     = jsonencode({ for e in google_cloud_run_v2_service.api[0].template[0].containers[0].env : e.name => e.value_source[0].secret_key_ref[0].version if length(e.value_source) > 0 }) == jsonencode({ DB_PASSWORD = "3", PLASURF_ACCESS_TOKEN_SIGNING_KEY = "1", PLASURF_EMAIL_CODE_HMAC_KEY = "1", PLASURF_LOGIN_THROTTLE_HMAC_KEY = "1", PLASURF_OAUTH_GOOGLE_CLIENT_SECRET = "1", PLASURF_OAUTH_NAVER_CLIENT_SECRET = "1", PLASURF_PASSWORD_RESET_HMAC_KEY = "1", PLASURF_RESEND_API_KEY = "1" })
     error_message = "비밀값 버전"
   }
   assert {
@@ -1221,6 +1233,14 @@ run "full" {
   assert {
     condition     = one([for e in google_cloud_run_v2_service.admin_api[0].template[0].containers[0].env : e.value if e.name == "ADMIN_MAIL_SENDER"]) == "resend" && one([for e in google_cloud_run_v2_service.admin_api[0].template[0].containers[0].env : "${e.value_source[0].secret_key_ref[0].secret}:${e.value_source[0].secret_key_ref[0].version}" if e.name == "ADMIN_RESEND_API_KEY"]) == "plasurf-admin-resend-api-key:1" && contains(keys(google_secret_manager_secret_iam_member.reader), "admin-resend-api-key admin_api")
     error_message = "관리자 메일 설정"
+  }
+  assert {
+    condition     = { for e in google_cloud_run_v2_service.api[0].template[0].containers[0].env : e.name => length(e.value_source) > 0 ? e.value_source[0].secret_key_ref[0].secret : e.value if contains(["PLASURF_MAIL_SENDER", "PLASURF_RESEND_API_KEY"], e.name) } == { PLASURF_MAIL_SENDER = "resend", PLASURF_RESEND_API_KEY = "plasurf-member-resend-api-key" }
+    error_message = "회원 메일 설정"
+  }
+  assert {
+    condition     = { for e in google_cloud_run_v2_service.api[0].template[0].containers[0].env : e.name => length(e.value_source) > 0 ? e.value_source[0].secret_key_ref[0].secret : e.value if startswith(e.name, "PLASURF_OAUTH_NAVER_") } == { PLASURF_OAUTH_NAVER_CLIENT_ID = "nid", PLASURF_OAUTH_NAVER_CLIENT_SECRET = "plasurf-member-oauth-naver-secret" }
+    error_message = "네이버 로그인 설정"
   }
   assert {
     condition     = google_cloud_run_v2_service.api[0].template[0].containers[0].resources[0].cpu_idle == false && google_cloud_run_v2_service.admin_api[0].template[0].containers[0].resources[0].cpu_idle == false && google_cloud_run_v2_service.api[0].template[0].scaling[0].min_instance_count == 0

@@ -15,6 +15,7 @@ locals {
     "member-password-reset-hmac-key"  = ["api"]
     "member-oauth-google-secret"      = ["api"]
     "member-oauth-kakao-secret"       = ["api"]
+    "member-oauth-naver-secret"       = ["api"]
     "member-resend-api-key"           = ["api"]
     "member-storage-hmac-access-id"   = ["api"]
     "member-storage-hmac-secret"      = ["api"]

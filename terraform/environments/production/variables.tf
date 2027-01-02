@@ -504,6 +504,16 @@ variable "enable_admin_api" {
   }
 }
 
+variable "enable_api_email" {
+  description = "회원 API의 Resend 메일 발송 여부. 발신 도메인 인증, member-resend-api-key 등록, 개인정보 처리방침의 국외 처리위탁 공개 뒤에 켠다."
+  type        = bool
+  default     = false
+  validation {
+    condition     = !var.enable_api_email || var.enable_api
+    error_message = "회원 메일 발송을 활성화하려면 enable_api가 필요합니다."
+  }
+}
+
 variable "enable_admin_email" {
   description = "관리자 API의 Resend 메일 발송 여부. 발신 도메인 인증과 admin-resend-api-key 등록 뒤에 켠다."
   type        = bool
@@ -588,6 +598,12 @@ variable "oauth_google_client_id" {
 
 variable "oauth_kakao_client_id" {
   description = "카카오 로그인 클라이언트 ID. 비우면 카카오 로그인을 사용하지 않는다."
+  type        = string
+  default     = ""
+}
+
+variable "oauth_naver_client_id" {
+  description = "네이버 로그인 클라이언트 ID. 비우면 네이버 로그인을 사용하지 않는다. 회원 식별자가 클라이언트 ID마다 달라 회원이 생긴 뒤에는 바꾸지 않는다."
   type        = string
   default     = ""
 }
