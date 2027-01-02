@@ -34,7 +34,7 @@ variable "enable_admin_web" {
 }
 
 variable "enable_web_load_balancer" {
-  description = "회원 웹 HTTPS 로드밸런서 생성 여부"
+  description = "로드밸런서에 회원 웹 도메인을 연결하고 익명 호출을 허용한다."
   type        = bool
   default     = false
   validation {
@@ -621,8 +621,8 @@ variable "enable_admin_load_balancer" {
   type        = bool
   default     = false
   validation {
-    condition     = !var.enable_admin_load_balancer || (var.enable_admin_api && var.enable_admin_web && var.enable_web_load_balancer)
-    error_message = "관리자 도메인 연결에는 enable_admin_api, enable_admin_web, enable_web_load_balancer가 필요합니다."
+    condition     = !var.enable_admin_load_balancer || (var.enable_admin_api && var.enable_admin_web)
+    error_message = "관리자 도메인 연결에는 enable_admin_api와 enable_admin_web이 필요합니다."
   }
 }
 
