@@ -12,7 +12,10 @@ locals {
     PLASURF_OAUTH_CALLBACK_BASE_URL = "https://${var.api_domain}"
     PLASURF_OAUTH_GOOGLE_CLIENT_ID  = var.oauth_google_client_id
     PLASURF_OAUTH_KAKAO_CLIENT_ID   = var.oauth_kakao_client_id
+    PLASURF_OAUTH_NAVER_CLIENT_ID   = var.oauth_naver_client_id
     },
+    # 발송기를 정하지 않으면 회원 메일 발송이 모두 실패한다.
+    var.enable_api_email ? { PLASURF_MAIL_SENDER = "resend" } : {},
     # 버킷이 없으면 동의 문서 원문 조회만 503이다.
     var.enable_legal_bucket ? { PLASURF_STORAGE_LEGAL_BUCKET = google_storage_bucket.legal[0].name } : {},
     var.enable_media_processor ? {
@@ -24,7 +27,6 @@ locals {
   )
 
   # 등록되지 않은 버전을 참조하면 배포가 실패하므로 소셜 로그인 비밀은 클라이언트 ID가 있을 때만 연결한다.
-  # Resend 키는 회원 API에 Resend 발송기가 추가되면 연결한다.
   api_secret_env = merge(
     {
       DB_PASSWORD                      = "db-password-member"
@@ -35,6 +37,8 @@ locals {
     },
     var.oauth_google_client_id != "" ? { PLASURF_OAUTH_GOOGLE_CLIENT_SECRET = "member-oauth-google-secret" } : {},
     var.oauth_kakao_client_id != "" ? { PLASURF_OAUTH_KAKAO_CLIENT_SECRET = "member-oauth-kakao-secret" } : {},
+    var.oauth_naver_client_id != "" ? { PLASURF_OAUTH_NAVER_CLIENT_SECRET = "member-oauth-naver-secret" } : {},
+    var.enable_api_email ? { PLASURF_RESEND_API_KEY = "member-resend-api-key" } : {},
     # 둘 중 하나만 있으면 회원 API가 시작하지 않으므로 함께 연결한다.
     var.enable_api_storage_signing ? {
       PLASURF_STORAGE_HMAC_ACCESS_ID = "member-storage-hmac-access-id"

@@ -12,6 +12,7 @@ enable_cloud_dns                 = false
 enable_web_dns_record            = false
 enable_migrate_job               = false
 enable_api                       = false
+enable_api_email                 = false
 enable_api_load_balancer         = false
 enable_api_dns_record            = false
 enable_api_storage_signing       = false
@@ -62,6 +63,7 @@ enable_evidence_bucket       = false
 # 소셜 로그인 클라이언트 ID. 비밀값은 Secret Manager에 등록한다.
 # oauth_google_client_id = "GOOGLE_CLIENT_ID"
 # oauth_kakao_client_id  = "KAKAO_CLIENT_ID"
+# oauth_naver_client_id  = "NAVER_CLIENT_ID"
 
 # Terraform이 만드는 비밀값을 새로 만들 때 올리는 번호. 서비스는 아래 secret_versions를 바꿔야 새 값을 쓴다.
 # secret_generations = { "db-password-member" = 2 }

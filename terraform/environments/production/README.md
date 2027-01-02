@@ -98,7 +98,7 @@ DB를 바꿀 때마다 아래 순서로 실행한다.
 직접 등록할 비밀값과 DB 역할이 있어야 Job과 서비스가 동작하므로 나눠 적용한다.
 
 1. `enable_database = true`로 Cloud SQL과 비밀값 항목을 만든다. 내부에서만 쓰는 12개(`db-password-*`, 토큰 서명 키, 이메일 코드·로그인 제한·비밀번호 재설정 HMAC 키)는 무작위 값까지 등록된다.
-2. 나머지 항목은 필요할 때 첫 버전을 직접 등록한다. 소셜 로그인 비밀은 해당 클라이언트 ID를 입력할 때만 필요하다. `member-storage-hmac-*`와 `admin-storage-hmac-*`는 [사진 서명](#사진-서명), `admin-sgis-consumer-*`는 [SGIS 연결](#sgis-연결)을 켜기 전에 등록한다. `admin-resend-api-key`는 [관리자 메일 발송](#관리자-메일-발송)을 켜기 전에, `admin-first-owner-email`은 [최초 OWNER 발급](#최초-owner-발급) 전에 등록하고, `member-resend-api-key`는 아직 서비스에 연결하지 않는다.
+2. 나머지 항목은 필요할 때 첫 버전을 직접 등록한다. 소셜 로그인 비밀은 해당 클라이언트 ID를 입력할 때만 필요하다. 네이버는 [네이버 로그인](#네이버-로그인)을 따른다. `member-storage-hmac-*`와 `admin-storage-hmac-*`는 [사진 서명](#사진-서명), `admin-sgis-consumer-*`는 [SGIS 연결](#sgis-연결)을 켜기 전에 등록한다. `member-resend-api-key`는 [회원 메일 발송](#회원-메일-발송), `admin-resend-api-key`는 [관리자 메일 발송](#관리자-메일-발송)을 켜기 전에, `admin-first-owner-email`은 [최초 OWNER 발급](#최초-owner-발급) 전에 등록한다.
 3. DB의 `postgres` 계정으로 접속해 역할을 만든다. 비밀번호는 Secret Manager의 `plasurf-db-password-*`에 등록된 값을 사용한다. Cloud SQL API나 콘솔에서 만든 사용자는 `cloudsqlsuperuser` 권한을 받으므로 SQL로 만든다.
 
    ```sql
@@ -168,6 +168,37 @@ Terraform이 만든 값은 두 단계로 바꾼다. 새 값을 만드는 것만�
 
 3. `enable_admin_sgis = true`로 적용한다. 등록하지 않고 켜면 새 리비전을 만들지 못한다.
 4. SGIS 조회가 포함된 관리자 API를 배포하고, 장소를 등록해 행정구역이 채워지는지 확인한다.
+
+## 네이버 로그인
+
+`oauth_naver_client_id`가 비어 있으면 네이버 로그인만 `503`이다.
+
+1. 실제 네이버 계정으로 가입, 다시 로그인, 취소를 확인한 회원 API 이미지(plasurf-api#176 이후)가 배포돼 있는지 확인한다.
+2. 네이버 개발자센터에 콜백 주소 `https://api.plasurf.com/api/v1/auth/oauth/naver/callback`을 등록하고 네이버 로그인 검수를 통과한다. 그 전에는 등록된 아이디만 로그인된다.
+3. 클라이언트 비밀을 `plasurf-member-oauth-naver-secret`에 등록한다.
+
+   ```sh
+   read -rs V && printf '%s' "$V" | gcloud secrets versions add plasurf-member-oauth-naver-secret --project=PROJECT_ID --data-file=-; unset V
+   ```
+
+4. `oauth_naver_client_id`를 입력해 적용하고 네이버로 로그인되는지 확인한다.
+
+네이버의 회원 식별자는 클라이언트 ID마다 다르다. 회원이 생긴 뒤 클라이언트 ID를 바꾸면 기존 연결을 찾지 못한다.
+
+## 회원 메일 발송
+
+이메일 가입, 비밀번호 설정, 프로필 삭제, 탈퇴 예약의 메일을 보낸다. 꺼져 있으면 이 메일의 발송이 모두 실패한다.
+
+1. Resend에서 발신 도메인을 인증하고 열람·클릭 추적을 끈다.
+2. 회원 웹의 개인정보 처리방침에 Resend 국외 처리위탁을 공개한다. 기준은 `plasurf-docs`의 `design/external-integrations.md`를 따른다.
+3. 발송 도메인으로 제한한 발송 전용 키를 관리자 API와 따로 만들어 `plasurf-member-resend-api-key`에 등록한다. 키가 비어 있거나 공백·줄바꿈이 섞이면 회원 API가 시작하지 않는다.
+
+   ```sh
+   read -rs KEY && printf '%s' "$KEY" | gcloud secrets versions add plasurf-member-resend-api-key --project=PROJECT_ID --data-file=-; unset KEY
+   ```
+
+4. Resend 발송기가 포함된 회원 API 이미지(plasurf-api#174 이후)가 배포돼 있는지 확인하고 `enable_api_email = true`로 적용한다. 이전 이미지는 시작하지만 메일을 보내지 못한다. 서비스를 이미 만들었다면 `api_image`를 바꿔도 이미지가 바뀌지 않는다.
+5. 가입 인증 메일과 비밀번호 설정 메일의 접수와 도착을 각각 확인한다. 비밀번호 설정 메일은 `202` 응답 뒤에 발송된다.
 
 ## 관리자 메일 발송
 
@@ -319,9 +350,9 @@ Terraform이 만든 값은 두 단계로 바꾼다. 새 값을 만드는 것만�
 - DB 백업은 회원 정보가 들어 있어 서울 리전에만 저장한다. 서울 리전 전체에 장애가 나면 백업도 쓰지 못할 수 있다. 위치를 바꿔도 이미 만든 백업은 옮겨지지 않는다. 첫 자동 백업이 생기면 저장 위치를 확인한다.
 - Cloud SQL은 기본 비활성화다. DB 역할은 위 순서의 SQL로 직접 만든다. 최대 연결 50개 중 회원 API가 인스턴스당 6개로 최대 18개, 관리자 API가 인스턴스당 4개로 최대 8개를 사용한다. SQL 마이그레이션은 로컬 PostgreSQL 18.7에서 V24까지 적용을 확인했으며 Cloud SQL에서는 검증 전이다.
 - 이미지 처리기(media-processor)는 기본 비활성화다. 내부 ingress와 인증 필수이며, 1 vCPU·2GiB 인스턴스가 한 번에 한 건을 처리하고 요청은 75초로 제한한다. 업로드 버킷의 CORS는 `PUT`과 `Content-Type`·`x-goog-content-length-range` 헤더만 허용하므로 API가 발급하는 업로드 메서드·헤더와 맞춰야 한다. 실패한 알림은 10~60초 간격으로 다시 보낸다. 명세에 값이 없어 전체 처리 시한 5분에 맞춘 제안값이다. 운영에서 변환을 확인한 뒤 `media` 버킷 권한을 생성과 조회로 줄인다. 데드레터와 알림은 아직 없다.
-- 회원 API는 아직 메일을 보낼 수 없어 이메일 가입 인증을 완료할 수 없다. 앱에 Resend 발송기가 추가되면 키와 발송 설정을 연결한다. 관리자 API의 메일 발송은 `enable_admin_email`로 켠다. 꺼져 있으면 초대·비밀번호 재설정 메일은 늘 실패로 기록된다.
+- 메일 발송은 회원 API를 `enable_api_email`, 관리자 API를 `enable_admin_email`로 켠다. 회원 메일이 꺼져 있으면 이메일 가입 인증을 완료할 수 없다. 관리자 메일이 꺼져 있으면 초대·비밀번호 재설정 메일은 늘 실패로 기록된다.
 - 회원 API, 관리자 API, 이미지 처리기는 켜면 앱 지표를 60초마다 보낸다. 서비스를 켠 뒤 Cloud Monitoring의 측정항목 탐색기에서 회원 API와 이미지 처리기는 `hikaricp.connections.active`, 관리자 API는 `r2dbc.pool.acquired`가 보이는지 확인한다. `plasurf.mail.sends`는 메일을 한 번 보낸 뒤 확인하며, 관리자 API의 값은 `realm`이 `ADMIN`이다. 앱 로그에 `지표를 보내지 못했다`가 이어지면 `reason`을 확인한다. 권한을 준 직후의 `HTTP_403`은 반영을 기다리면 사라질 수 있다. 알림 규칙과 업타임 체크는 아직 없다.
-- 주기 작업은 감사 이벤트 전송, 파일 삭제, 만료 정리, 계정 파기, 작업 적체 집계와 SGIS 행정구역 조회가 있다. SGIS는 가짜 서버로만 확인했다. 회원 API의 Resend 연결은 아직 구현하지 않았다.
+- 주기 작업은 감사 이벤트 전송, 파일 삭제, 만료 정리, 계정 파기, 작업 적체 집계와 SGIS 행정구역 조회가 있다. SGIS는 가짜 서버로만 확인했다.
 - 서브넷은 자동 격리 경계가 아니다. API와 워커를 추가할 때 서비스 계정·DB 계정·네트워크 송신 정책을 함께 설정한다.
 
 ## 가비아에서 Cloud DNS로 이전
