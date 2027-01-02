@@ -87,7 +87,7 @@ class JobTest(unittest.TestCase):
             self.bucket.create()
         for blob in list(self.client.list_blobs(self.bucket)):
             blob.delete()
-        self.rows = [*base(), row("A1", 상호명="첫 가게", 층정보="2"), row("A2", 상호명=" "), row("A3", "Z99999")]
+        self.rows = [*base(), row("A1", 상호명="_첫 가게)", 지점명="강남점", 층정보="2"), row("A2", 상호명=" "), row("A3", "Z99999")]
         self.upload(self.rows)
 
     def upload(self, rows, **changes):
@@ -133,9 +133,11 @@ class JobTest(unittest.TestCase):
         self.assertEqual(result["places"]["new"], 26)
         self.assertEqual(result["places"]["held"], 2)
         self.assertEqual(result["newMappings"], 89)
-        self.assertEqual(result["source"]["heldRows"], [{"externalId": "A2", "reason": "INVALID_NAME_LENGTH"}])
-        self.assertEqual(result["source"]["heldByReason"], {"UNMAPPED_CATEGORY": 1, "INVALID_NAME_LENGTH": 1})
+        self.assertEqual(result["source"]["heldRows"], [{"externalId": "A2", "reason": "NAME_MISSING"}])
+        self.assertEqual(result["source"]["heldByReason"], {"UNMAPPED_CATEGORY": 1, "NAME_MISSING": 1})
         self.assertEqual(result["source"]["districts"]["11110"], {"name": "종로구", "sourceRows": 4, "candidates": 3})
+        self.assertEqual(result["source"]["names"], {"JOINED_BRANCH": 1, "LEADING_SYMBOL": 1, "NAME_MISSING": 1})
+        self.assertEqual(result["source"]["nameReview"], [{"externalId": "A1", "reason": "UNPAIRED_PARENTHESIS"}])
         self.assertEqual(result["input"]["environment"], "test")
         self.assertNotIn("첫 가게", json.dumps(result, ensure_ascii=False) + out)
 
@@ -156,7 +158,7 @@ class JobTest(unittest.TestCase):
         ).fetchall()
         self.assertEqual(
             saved,
-            [("첫 가게", "2층", "서울특별시", "종로구", "청운동", None, None, 126.97, 37.58, "OPERATING", None, None, "cafe", True, "I21201", None, True, 7)],
+            [("첫 가게)강남점", "2층", "서울특별시", "종로구", "청운동", None, None, 126.97, 37.58, "OPERATING", None, None, "cafe", True, "I21201", None, True, 7)],
         )
 
         # 다시 실행하면 이미 적재한 장소는 건너뛴다.
@@ -167,7 +169,7 @@ class JobTest(unittest.TestCase):
     def test_failed_row_is_isolated_and_retried(self):
         run_id = self.preview()
         # DB에서만 거절되는 행을 흉내 낸다.
-        self.db.execute("ALTER TABLE places ADD CONSTRAINT test_only CHECK (name <> '첫 가게')")
+        self.db.execute("ALTER TABLE places ADD CONSTRAINT test_only CHECK (name <> '첫 가게)강남점')")
         try:
             status, out, result = self.run_cli("apply", "--preview", run_id)
         finally:

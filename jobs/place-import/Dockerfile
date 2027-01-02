@@ -3,6 +3,6 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir --require-hashes -r requirements.txt \
  && useradd --system --no-create-home app
-COPY mapping.json source.py bucket.py database.py place_import.py ./
+COPY mapping.json source.py place_name.py bucket.py database.py place_import.py ./
 USER app
 ENTRYPOINT ["python", "/app/place_import.py"]

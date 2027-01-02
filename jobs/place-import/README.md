@@ -28,11 +28,13 @@ docker run --rm --user "$(id -u)" -v "$PWD:/in:ro" -v "$PWD/semas-upload:/out" p
 
 - 아래에 하나라도 해당하면 `preview`와 `apply`가 DB에 쓰기 전에 실패한다.
   - 파일의 크기나 SHA-256이 `manifest.json`과 다르다.
-  - 원천 행 수나 카테고리별 후보 수가 기준과 다르다.
+  - 원천 행 수, 카테고리별 후보 수, 장소명 보류 사유별 행 수, 지점명을 붙인 행 수가 기준과 다르다.
   - 매핑한 업종의 이름이 공식 코드표나 상가 목록과 다르다.
   - 카테고리 11개가 없거나 아이콘이 다르다. 매핑에 쓰는 10개 중 비활성인 것이 있다.
   - 이미 등록된 업종 매핑이 다르다.
 - 번호, 상호명, 좌표에 문제가 있는 행과 번호가 같은데 값이 다른 행은 보류하고 나머지를 등록한다. 매핑하지 않은 업종은 행이 많아 업종별 건수만 남긴다.
+- 장소명은 [정책](../../../plasurf-docs/design/place-import/semas.md#장소명-만들기)에 따라 [place_name.py](place_name.py)에서 만든다. 전각 문자와 맨 앞의 기호를 정리하고, `업소명없음`이나 업종명뿐인 이름, `*`가 든 이름은 보류한다. 지점명은 위치가 분명할 때만 공백 없이 뒤에 붙인다.
+- `&`로 시작하거나 소괄호 짝이 맞지 않는 이름은 등록하고 결과의 `source.nameReview`에 남긴다. 적재 뒤 `SUPERADMIN`이 관리자 화면에서 확인한다.
 - 층은 `1`~`99`와 `B1`~`B9`만 저장한다. 세 자리 이상은 `101`처럼 호수로 보이는 값이 대부분이라 비워 두고 유형별 건수를 남긴다.
 - 좌표는 서울을 감싸는 범위(경도 126.7~127.3, 위도 37.4~37.75)만 받는다.
 - 장소, 대표 카테고리, 외부 ID는 함께 저장한다. 1,000건씩 저장하고, 묶음이 실패하면 한 건씩 저장해 문제가 있는 건만 실패로 남긴다. 실패가 100건에 이르면 멈춘다.
@@ -46,9 +48,18 @@ docker run --rm --user "$(id -u)" -v "$PWD:/in:ro" -v "$PWD/semas-upload:/out" p
 |---|---|
 | `succeeded`, `error`, `issues` | 성공 여부와 중단한 이유 |
 | `input` | 환경, 기준일, 파일과 매핑의 SHA-256, 이미지 digest |
-| `source` | 자치구·카테고리별 건수, 제외와 보류 건수, 해석하지 못한 층 표기 |
+| `source` | 자치구·카테고리별 건수, 제외와 보류 건수, 장소명 처리별 행 수(`names`)와 확인 목록(`nameReview`), 해석하지 못한 층 표기 |
 | `places`, `newMappings` | 신규·기존·보류 건수와 새로 등록할 업종 매핑 수 |
 | `applied` | `apply`에서 등록·실패한 건수와 DB에 등록된 전체 건수 |
+
+`source.names`의 값은 다음과 같다. 보류한 행의 번호와 사유는 `source.heldRows`에 있다.
+
+| 값 | 뜻 |
+|---|---|
+| `NAME_MISSING`, `NAME_IS_CATEGORY`, `NAME_HAS_ASTERISK`, `INVALID_NAME_LENGTH` | 보류. 이름 없음, 업종명뿐인 이름, `*` 포함, 100자 초과 |
+| `FULL_WIDTH`, `LEADING_SYMBOL` | 상호명의 전각 문자나 맨 앞 기호를 정리함 |
+| `JOINED_BRANCH`, `JOINED_STARBUCKS`, `JOINED_GOLF_RANGE` | 지점명을 붙임 |
+| `SKIPPED_BUSINESS_WORD`, `SKIPPED_ALREADY_IN_NAME`, `SKIPPED_OTHER_BRANCH_IN_NAME`, `SKIPPED_UNKNOWN_POSITION` | 지점명을 붙이지 않음. `백화점`·`전문점`, 같은 지점명이나 다른 지점 표기가 이미 있음, 붙일 위치를 알 수 없음 |
 
 ## 환경 변수
 

@@ -42,7 +42,7 @@ def codes(encoding: str = "cp949", **changes) -> bytes:
 
 
 def mapping_for(rows: list[dict]) -> source.Mapping:
-    """행 수와 후보 수의 기준을 이 행들에 맞춘 매핑"""
+    """행 수와 후보 수의 기준을 이 행들에 맞춘 매핑. 장소명 건수는 따로 시험하므로 비운다."""
     found = Counter(MAPPING.categories[r["상권업종소분류코드"]] for r in rows if r["상권업종소분류코드"] in MAPPING.categories)
     expected = {category: found[category] for category in MAPPING.expected_candidates}
-    return dataclasses.replace(MAPPING, expected_rows=len(rows), expected_candidates=expected)
+    return dataclasses.replace(MAPPING, expected_rows=len(rows), expected_candidates=expected, expected_names={})
