@@ -1,4 +1,9 @@
 # 회원 웹, 회원 API, 관리자 도메인을 나눈다. 관리자 도메인은 /api만 관리자 API로 보낸다.
+# 회원 웹과 관리자 도메인은 따로 켤 수 있고, 주소와 프록시는 함께 쓴다.
+locals {
+  enable_load_balancer = var.enable_web_load_balancer || var.enable_admin_load_balancer
+}
+
 resource "google_compute_region_network_endpoint_group" "web" {
   count                 = var.enable_web_load_balancer ? 1 : 0
   name                  = "plasurf-web-neg"
@@ -21,7 +26,7 @@ resource "google_compute_backend_service" "web" {
 }
 
 resource "google_compute_global_address" "web" {
-  count = var.enable_web_load_balancer ? 1 : 0
+  count = local.enable_load_balancer ? 1 : 0
   name  = "plasurf-web-ip"
 }
 
@@ -101,9 +106,22 @@ resource "google_compute_managed_ssl_certificate" "admin" {
 }
 
 resource "google_compute_url_map" "web" {
-  count           = var.enable_web_load_balancer ? 1 : 0
+  count           = local.enable_load_balancer ? 1 : 0
   name            = "plasurf-web-url-map"
-  default_service = google_compute_backend_service.web[0].id
+  default_service = one(google_compute_backend_service.web[*].id)
+
+  # 회원 웹을 열기 전에는 관리자 도메인이 아닌 요청을 보낼 서비스가 없다.
+  # 회원 웹을 연 뒤 브라우저에 남지 않도록 임시 이동으로 응답한다.
+  dynamic "default_url_redirect" {
+    for_each = var.enable_web_load_balancer ? [] : [1]
+    content {
+      host_redirect          = var.admin_domain
+      path_redirect          = "/"
+      https_redirect         = true
+      redirect_response_code = "FOUND"
+      strip_query            = true
+    }
+  }
 
   dynamic "host_rule" {
     for_each = google_compute_backend_service.api
@@ -144,7 +162,7 @@ resource "google_compute_url_map" "web" {
 }
 
 resource "google_compute_target_https_proxy" "web" {
-  count   = var.enable_web_load_balancer ? 1 : 0
+  count   = local.enable_load_balancer ? 1 : 0
   name    = "plasurf-web-https"
   url_map = google_compute_url_map.web[0].id
   ssl_certificates = concat(
@@ -155,7 +173,7 @@ resource "google_compute_target_https_proxy" "web" {
 }
 
 resource "google_compute_global_forwarding_rule" "https" {
-  count                 = var.enable_web_load_balancer ? 1 : 0
+  count                 = local.enable_load_balancer ? 1 : 0
   name                  = "plasurf-https"
   ip_address            = google_compute_global_address.web[0].id
   ip_protocol           = "TCP"
@@ -166,7 +184,7 @@ resource "google_compute_global_forwarding_rule" "https" {
 
 # HTTP 요청은 HTTPS로 전환한다.
 resource "google_compute_url_map" "http_redirect" {
-  count = var.enable_web_load_balancer ? 1 : 0
+  count = local.enable_load_balancer ? 1 : 0
   name  = "plasurf-http-redirect"
   default_url_redirect {
     https_redirect = true
@@ -175,13 +193,13 @@ resource "google_compute_url_map" "http_redirect" {
 }
 
 resource "google_compute_target_http_proxy" "http_redirect" {
-  count   = var.enable_web_load_balancer ? 1 : 0
+  count   = local.enable_load_balancer ? 1 : 0
   name    = "plasurf-http-redirect"
   url_map = google_compute_url_map.http_redirect[0].id
 }
 
 resource "google_compute_global_forwarding_rule" "http" {
-  count                 = var.enable_web_load_balancer ? 1 : 0
+  count                 = local.enable_load_balancer ? 1 : 0
   name                  = "plasurf-http"
   ip_address            = google_compute_global_address.web[0].id
   ip_protocol           = "TCP"

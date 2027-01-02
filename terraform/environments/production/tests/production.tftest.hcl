@@ -290,8 +290,8 @@ run "web_lb_without_api" {
     enable_web_load_balancer = true
   }
   assert {
-    condition     = length(google_compute_url_map.web[0].host_rule) == 0
-    error_message = "api 경로가 생김"
+    condition     = length(google_compute_url_map.web[0].host_rule) == 0 && length(google_compute_url_map.web[0].default_url_redirect) == 0
+    error_message = "api 경로나 이동이 생김"
   }
 }
 
@@ -368,6 +368,59 @@ run "reject_admin_lb_without_admin_web" {
     enable_admin_load_balancer = true
   }
   expect_failures = [var.enable_admin_load_balancer]
+}
+
+run "admin_domain_only" {
+  command = apply
+  # DNS 영역은 지울 수 없게 막아 두어, 다음 테스트와 상태를 나눈다.
+  state_key = "admin_domain_only"
+  variables {
+    enable_database            = true
+    enable_admin_api           = true
+    enable_admin_web           = true
+    enable_web                 = true
+    enable_admin_load_balancer = true
+    enable_cloud_dns           = true
+    enable_admin_dns_record    = true
+  }
+  assert {
+    condition     = !google_cloud_run_v2_service.web["web"].invoker_iam_disabled && length(google_compute_backend_service.web) == 0 && length(google_compute_region_network_endpoint_group.web) == 0 && length(google_compute_managed_ssl_certificate.web) == 0 && length(google_dns_record_set.web) == 0
+    error_message = "회원 웹이 함께 열림"
+  }
+  assert {
+    condition     = google_cloud_run_v2_service.web["admin"].invoker_iam_disabled && google_cloud_run_v2_service.admin_api[0].invoker_iam_disabled
+    error_message = "관리자 서비스가 호출을 막음"
+  }
+  assert {
+    condition     = google_compute_url_map.web[0].default_service == null && one(google_compute_url_map.web[0].default_url_redirect).host_redirect == "admin.plasurf.com" && one(google_compute_url_map.web[0].default_url_redirect).redirect_response_code == "FOUND" && one(google_compute_url_map.web[0].default_url_redirect).strip_query
+    error_message = "다른 도메인의 요청 처리"
+  }
+  assert {
+    condition     = one(google_compute_url_map.web[0].host_rule).hosts == toset(["admin.plasurf.com"]) && one(google_compute_url_map.web[0].path_matcher).default_service == google_compute_backend_service.admin["web"].id && one(one(google_compute_url_map.web[0].path_matcher).path_rule).service == google_compute_backend_service.admin["api"].id
+    error_message = "관리자 경로"
+  }
+  assert {
+    condition     = google_compute_target_https_proxy.web[0].ssl_certificates == tolist([google_compute_managed_ssl_certificate.admin[0].id]) && length(google_compute_global_forwarding_rule.https) == 1 && length(google_compute_global_forwarding_rule.http) == 1
+    error_message = "인증서와 진입점"
+  }
+  assert {
+    condition     = google_dns_record_set.admin[0].rrdatas == tolist([google_compute_global_address.web[0].address])
+    error_message = "관리자 DNS 주소"
+  }
+}
+
+run "no_load_balancer_by_default" {
+  command = plan
+  variables {
+    enable_database  = true
+    enable_admin_api = true
+    enable_admin_web = true
+    enable_web       = true
+  }
+  assert {
+    condition     = length(google_compute_global_address.web) + length(google_compute_url_map.web) + length(google_compute_url_map.http_redirect) + length(google_compute_global_forwarding_rule.https) + length(google_compute_global_forwarding_rule.http) == 0
+    error_message = "끈 로드밸런서가 생김"
+  }
 }
 
 run "reject_same_admin_domain" {
